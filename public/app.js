@@ -187,6 +187,23 @@ function renderThread() {
       chips.append(c);
     }
     box.append(chips);
+    const strip = document.createElement("div");
+    strip.className = "phone-gallery";
+    strip.innerHTML = `<span class="label">Or start from a ready site</span>`;
+    const row = document.createElement("div");
+    row.className = "phone-gallery-row";
+    for (const t of TEMPLATES) {
+      const c = document.createElement("button");
+      c.type = "button";
+      c.className = "phone-tpl";
+      c.dataset.template = t.id;
+      const colors = t.site.colors || {};
+      c.innerHTML = `<i style="background:linear-gradient(135deg,${esc(colors.brand || "#444")},${esc(colors.accent || "#999")})"></i><b>${esc(t.label)}</b><small>${esc(t.blurb)}</small>`;
+      c.onclick = () => useTemplate(t);
+      row.append(c);
+    }
+    strip.append(row);
+    box.append(strip);
   }
   // The plan card follows the newest plan message while the site isn't built yet.
   const lastPlan = step() === "plan" ? list.map((m) => m.kind).lastIndexOf("plan") : -1;
@@ -690,6 +707,7 @@ async function buildFromPlan() {
   const built = draft.built;
   const photos = photoCount(draft.assets);
   setPanel("chat");
+  showPreviewOnPhone();
   let remaining;
   try {
     await session("build", `Writing ${total} page${total > 1 ? "s" : ""}…`, async () => {
@@ -1235,6 +1253,11 @@ for (const [label, text, c1, c2] of EXAMPLES) {
 }
 
 // Ready sites: a small live picture of each, and one tap makes it yours to change.
+const isPhone = () => window.matchMedia?.("(max-width: 860px)").matches;
+function showPreviewOnPhone() {
+  if (isPhone()) $("app").classList.add("show-preview");
+}
+
 function useTemplate(t) {
   if (running) return;
   current = { id: crypto.randomUUID(), name: t.site.name, prompt: "", plan: null, site: null, files: {}, assets: {}, chat: [], history: [], updatedAt: 0 };
@@ -1244,6 +1267,7 @@ function useTemplate(t) {
   page = "index.html";
   panel = "chat";
   applySite(structuredClone(t.site), { record: false });
+  showPreviewOnPhone();
   say(`I've started you from the ${t.label.toLowerCase()} site. Tell me your business name, what you do and your WhatsApp number, and I'll make it yours. You can also ask for any change, like "make it green" or "add a page for prices".`);
 }
 for (const t of TEMPLATES) {
@@ -1359,7 +1383,8 @@ function renderAccount() {
   const on = Boolean(cloud);
   const user = cloud?.user();
   $("account").hidden = !on;
-  $("account").textContent = user ? "Account" : "Sign in";
+  $("account-label").textContent = user ? "Account" : "Sign in";
+  $("account").setAttribute("aria-label", user ? "Account" : "Sign in");
   $("publish").hidden = !on;
   $("publish").disabled = !hasSite() || Boolean(running);
   const pub = current?.published;

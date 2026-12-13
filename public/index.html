@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>OKIKE Site Builder</title>
   <meta name="robots" content="noindex, nofollow">
   <meta name="description" content="Chat about your website. AI plans it, builds it, and changes it as you talk.">
@@ -18,7 +18,7 @@
       <div id="site-title" class="site-title"></div>
       <div class="top-actions">
         <details id="sites-menu" class="sites-menu">
-          <summary><span id="sites-count">Your sites</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary>
+          <summary aria-label="Your sites"><svg class="phone-only" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg><span id="sites-count" class="wide-only">Your sites</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary>
           <section class="projects">
             <div class="projects-head">
               <span class="label">Your sites</span>
@@ -28,7 +28,7 @@
             <p class="hint" id="sites-hint">Sites are saved in this browser only.</p>
           </section>
         </details>
-        <button id="account" class="ghost small" hidden>Sign in</button>
+        <button id="account" class="ghost small" hidden><svg class="phone-only" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0116 0"/></svg><span id="account-label" class="wide-only">Sign in</span></button>
         <button id="publish" class="ghost small" disabled hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V8M7 13l5-5 5 5M5 4h14"/></svg><span id="publish-label">Publish</span></button>
         <button id="download" class="primary small" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg><span>Download</span></button>
       </div>
