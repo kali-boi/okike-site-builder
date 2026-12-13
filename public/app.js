@@ -6,6 +6,7 @@ import { extractJson, normalizePlan, normalizeSite, normalizeSection, pagesToTex
 import { autoFixSite, checkFiles, fixPhotoRefs, usePhotos } from "./shared/check.js";
 import { photoQueries, applyPhotos } from "./shared/photos.js";
 import { TEMPLATES } from "./shared/templates.js";
+import { makeCloud, makeSlug } from "./shared/cloud.js";
 
 const $ = (id) => document.getElementById(id);
 const STORE = "okike.sites.v1";
@@ -28,6 +29,10 @@ let current = state.sites.find((s) => s.id === state.currentId) || null;
 let page = "index.html";
 let running = null; // AbortController while the AI is working
 let busyKind = null; // "build" | "change" while the preview should show the busy screen
+let cloud = null; // signed-in saving and publishing, when the server has Supabase settings
+let cloudCfg = {};
+let syncTimer = null;
+let syncVersion = null;
 let live = null; // { site, file, count } while a page is being written, so the preview fills in as it goes
 let pending = ""; // what the typing bubble says
 let editMode = false;
@@ -308,6 +313,7 @@ function render() {
 
   renderThread();
   renderSectionBox();
+  if (cloud) renderAccount();
   if (st === "site") renderStyleBox();
   renderChecks();
 
@@ -428,6 +434,7 @@ function applySite(rawSite, { record = true, label = "" } = {}) {
   render();
   if (label) setStatus(label);
   fillPhotos(current);
+  queueSync(record ? label || "Changed the site" : "First version");
 }
 
 // Real stock photos (Pexels) for the topics the AI wrote, when the server has a key.
@@ -447,6 +454,7 @@ async function fillPhotos(site) {
     site.files = renderSite(next);
     save();
     if (site === current) render();
+    queueSync(null, site);
   } catch {
     // Placeholder photos stay. Nothing else depends on this.
   }
@@ -464,6 +472,7 @@ async function loadModels() {
     sel.value = localStorage.getItem("okike.model") || data.default;
     if (!sel.value) sel.value = data.default;
     photosOn = Boolean(data.photos);
+    startCloud(data.cloud);
     const onlyMock = data.models.every((m) => m.id === "mock");
     if (onlyMock) setStatus("No AI key is set yet, so the offline practice model is used.");
   } catch {
@@ -1259,6 +1268,260 @@ for (const t of TEMPLATES) {
   card.onclick = () => useTemplate(t);
   $("template-cards").appendChild(card);
 }
+
+// ---------- account, saved sites, versions, publishing ----------
+const ASSET_LIMIT = 1_500_000;
+
+function smallAssets(site) {
+  const a = assetsFor(site);
+  return JSON.stringify(a).length < ASSET_LIMIT ? a : {};
+}
+function cloudData(s) {
+  return { site: s.site, plan: s.plan || null, prompt: s.prompt || "", chat: (s.chat || []).slice(-MAX_CHAT), published: s.published || null, assets: smallAssets(s) };
+}
+function queueSync(label, site = current) {
+  if (!cloud?.user() || !site?.site) return;
+  if (label && site === current) syncVersion = syncVersion || label;
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(() => syncNow(site), 1200);
+}
+async function syncNow(s) {
+  if (!cloud?.user() || !s?.site) return;
+  const label = s === current ? syncVersion : null;
+  if (s === current) syncVersion = null;
+  try {
+    await cloud.saveSite({ id: s.id, name: s.name, data: cloudData(s) });
+    if (label) await cloud.addVersion(s.id, label, { site: s.site });
+    s.syncedAt = Date.now();
+    if ($("versions-box").open && s === current) loadVersions();
+  } catch (e) {
+    setStatus(e.status === 401 ? e.message : `Couldn't save to your account just now: ${e.message}`, true);
+    renderAccount();
+  }
+}
+
+// Bring in sites saved on other devices, and save this browser's sites to the account.
+async function pullSites() {
+  if (!cloud?.user()) return;
+  try {
+    const list = await cloud.listSites();
+    const ids = new Set(list.map((r) => r.id));
+    for (const row of list) {
+      const local = state.sites.find((s) => s.id === row.id);
+      const cloudTime = Date.parse(row.updated_at) || 0;
+      if (local && (local.updatedAt || 0) >= cloudTime - 5000) continue;
+      const full = await cloud.getSite(row.id);
+      if (!full?.data?.site) continue;
+      const d = full.data;
+      const site = normalizeSite(d.site);
+      const s = local || { id: row.id, history: [] };
+      Object.assign(s, { name: full.name, site, files: renderSite(site), plan: d.plan || null, prompt: d.prompt || "", chat: d.chat || [], published: d.published || null, assets: d.assets || {}, updatedAt: cloudTime });
+      s.checks = { fixed: [], notes: autoFixSite(site).notes };
+      if (!local) state.sites.push(s);
+    }
+    for (const s of state.sites) if (s.site && !ids.has(s.id)) await syncNow(s);
+    save();
+    render();
+  } catch (e) {
+    setStatus(`Couldn't load your saved sites: ${e.message}`, true);
+  }
+}
+
+async function startCloud(cfg) {
+  if (!cfg?.url || !cfg?.key) return;
+  cloudCfg = cfg;
+  cloud = makeCloud({ url: cfg.url, key: cfg.key });
+  if (/access_token=|error_description=/.test(location.hash)) {
+    try {
+      const user = await cloud.fromHash(location.hash);
+      if (user) setStatus(`Signed in as ${user.email}.`);
+    } catch (e) {
+      setStatus(`Sign-in didn't work: ${e.message}`, true);
+    }
+    history.replaceState(null, "", location.pathname + location.search);
+  }
+  renderAccount();
+  if (cloud.user()) pullSites();
+}
+
+function openSheet(which) {
+  $("sheet").hidden = false;
+  $("account-pane").hidden = which !== "account";
+  $("publish-pane").hidden = which !== "publish";
+  renderAccount();
+}
+function closeSheet() {
+  $("sheet").hidden = true;
+}
+const redirectHere = () => location.origin + location.pathname;
+
+function renderAccount() {
+  const on = Boolean(cloud);
+  const user = cloud?.user();
+  $("account").hidden = !on;
+  $("account").textContent = user ? "Account" : "Sign in";
+  $("publish").hidden = !on;
+  $("publish").disabled = !hasSite() || Boolean(running);
+  const pub = current?.published;
+  $("publish-label").textContent = pub ? (pub.at < (current.updatedAt || 0) ? "Update live" : "Live") : "Publish";
+  $("sites-hint").textContent = user ? `Saved to your account (${user.email}) and this browser.` : "Sites are saved in this browser only.";
+  $("signed-out").hidden = Boolean(user);
+  $("signed-in").hidden = !user;
+  $("signed-email").textContent = user?.email || "";
+  $("google").hidden = !cloudCfg.google;
+  $("versions-box").hidden = !(user && hasSite() && step() === "site");
+  // publish pane
+  if (!$("publish-pane").hidden && current) {
+    $("publish-link-row").hidden = !pub;
+    if (pub) {
+      $("publish-link").href = pub.url;
+      $("publish-link").textContent = pub.url.replace(/^https:\/\//, "");
+    }
+    const changed = pub && pub.at < (current.updatedAt || 0);
+    $("publish-state").textContent = !user
+      ? "Sign in first, so the link stays yours and you can update it later."
+      : pub
+        ? changed ? "You've made changes since you published. Update to put them live." : "Your site is live. Anyone with the link can see it."
+        : "Get a free link anyone can open. You can update or unpublish it any time.";
+    $("publish-go").textContent = !user ? "Sign in" : pub ? "Update live site" : "Publish";
+    $("publish-go").disabled = Boolean(pub && !changed && user);
+    $("publish-off").hidden = !pub || !user;
+  }
+}
+
+async function publishNow() {
+  if (!cloud?.user()) {
+    $("account-why").textContent = "Sign in to publish. It's free, and the link stays yours so you can update it later.";
+    return openSheet("account");
+  }
+  if (!cloudCfg.sitesUrl) return ($("publish-note").textContent = "Publishing isn't switched on yet: the sites address is missing.");
+  const s = current;
+  const assets = {};
+  const html = Object.values(s.files).join("\n");
+  for (const [path, url] of Object.entries(assetsFor(s))) if (html.includes(path)) assets[path] = url;
+  if (JSON.stringify(assets).length > 3_000_000) return ($("publish-note").textContent = "Your photos are too big to publish together. Remove a few, or upload smaller ones.");
+  $("publish-go").disabled = true;
+  $("publish-note").textContent = "Publishing…";
+  let slug = s.published?.slug || makeSlug(s.name);
+  try {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await cloud.publish({ slug, siteId: s.id, name: s.name, files: s.files, assets });
+        break;
+      } catch (e) {
+        // Someone else has that link name: pick another, unless this site already owns its link.
+        if (e.status === 401 || attempt >= 2 || s.published?.slug) throw e;
+        slug = makeSlug(s.name);
+      }
+    }
+    s.published = { slug, url: `${cloudCfg.sitesUrl}/${slug}/`, at: Date.now() };
+    save();
+    queueSync(null, s);
+    $("publish-note").textContent = "Done. Changes can take up to a minute to show.";
+  } catch (e) {
+    $("publish-note").textContent = `Couldn't publish: ${e.message}`;
+  }
+  render();
+  renderAccount();
+}
+
+async function loadVersions() {
+  const list = $("versions-list");
+  if (!cloud?.user() || !current) return;
+  list.innerHTML = `<li><small>Loading…</small></li>`;
+  try {
+    const rows = await cloud.listVersions(current.id);
+    list.innerHTML = "";
+    if (!rows.length) list.innerHTML = `<li><small>No saved versions yet.</small></li>`;
+    for (const v of rows) {
+      const li = document.createElement("li");
+      const when = new Date(v.created_at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+      li.innerHTML = `<span>${esc(v.label || "Version")} <small>${esc(when)}</small></span>`;
+      const b = document.createElement("button");
+      b.className = "link";
+      b.textContent = "Restore";
+      b.onclick = async () => {
+        if (running) return;
+        try {
+          const full = await cloud.getVersion(v.id);
+          if (full?.data?.site) {
+            applySite(full.data.site, { label: `Restored the version from ${when}.` });
+            say(`I brought back the version from ${when}. Press Undo if you want the newer one.`, "note");
+          }
+        } catch (e) {
+          setStatus(`Couldn't restore that version: ${e.message}`, true);
+        }
+      };
+      li.append(b);
+      list.append(li);
+    }
+  } catch (e) {
+    list.innerHTML = `<li><small>Couldn't load versions: ${esc(e.message)}</small></li>`;
+  }
+}
+
+$("account").onclick = () => {
+  $("account-why").textContent = "Sign in to keep your sites on every device, go back to older versions, and publish.";
+  openSheet("account");
+};
+$("publish").onclick = () => {
+  $("publish-note").textContent = "";
+  openSheet("publish");
+};
+$("sheet-close").onclick = closeSheet;
+$("sheet").addEventListener("click", (e) => {
+  if (e.target === $("sheet")) closeSheet();
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !$("sheet").hidden) closeSheet();
+});
+$("signin-send").onclick = async () => {
+  const email = $("signin-email").value.trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return ($("account-note").textContent = "Please type your email address.");
+  $("signin-send").disabled = true;
+  $("account-note").textContent = "Sending…";
+  try {
+    await cloud.signInEmail(email, redirectHere());
+    $("account-note").textContent = `Check ${email} for a sign-in link. Open it in this browser.`;
+  } catch (e) {
+    $("account-note").textContent = `Couldn't send the link: ${e.message}`;
+  } finally {
+    $("signin-send").disabled = false;
+  }
+};
+$("google").onclick = () => {
+  location.href = cloud.googleUrl(redirectHere());
+};
+$("signout").onclick = async () => {
+  await cloud.signOut();
+  $("account-note").textContent = "Signed out. Your sites are still in this browser.";
+  renderAccount();
+};
+$("publish-go").onclick = publishNow;
+$("publish-copy").onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(current.published.url);
+    $("publish-note").textContent = "Link copied.";
+  } catch {
+    $("publish-note").textContent = "Couldn't copy. Press and hold the link to copy it.";
+  }
+};
+$("publish-off").onclick = async () => {
+  const s = current;
+  try {
+    await cloud.unpublish(s.published.slug);
+    s.published = null;
+    save();
+    queueSync(null, s);
+    $("publish-note").textContent = "Unpublished. The link no longer works.";
+  } catch (e) {
+    $("publish-note").textContent = `Couldn't unpublish: ${e.message}`;
+  }
+  renderAccount();
+};
+$("versions-box").addEventListener("toggle", () => {
+  if ($("versions-box").open) loadVersions();
+});
 
 if (draft.plan) fillPlanForm(draft.plan);
 loadModels();

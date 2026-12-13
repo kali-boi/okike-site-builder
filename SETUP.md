@@ -63,3 +63,30 @@ Sites can use real photos from Pexels that match each business, for free.
 3. Redeploy. New builds and changes then swap placeholder photos for matched ones, and the site footer credits Pexels.
 
 The free key allows about 200 searches an hour. The builder caches results, so that is plenty.
+
+## Accounts, saved sites and publishing (free)
+
+The builder signs people in with Supabase (free plan) so their sites follow them to any device,
+keeps the last 30 versions of each site, and publishes sites to their own link.
+
+- **Database:** tables `sites`, `site_versions` and `published_sites` in your Supabase project.
+  Each person can only read and change their own rows. Published pages are read by link name only.
+- **Builder settings (Vercel, builder project):** `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SITES_URL`.
+- **Published sites:** a second free Vercel project, `okike-sites`, built from the `viewer` folder of
+  the same repo, with `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`. Its main address is public;
+  the builder stays private.
+
+### Your steps (in Supabase, about 2 minutes)
+
+1. Open your project, then **Authentication > URL Configuration**.
+2. Set **Site URL** to `https://okike-site-builder.vercel.app` and add the same address under
+   **Redirect URLs**. Without this, sign-in links send people to localhost.
+3. Supabase's built-in email only sends a few sign-in emails an hour. That's fine while it's just you.
+
+### Optional: Google sign-in
+
+1. In Google Cloud, create an OAuth client (type Web application). Add the callback address Supabase
+   shows under **Authentication > Sign In / Providers > Google**.
+2. Paste the client ID and secret into that Supabase page and switch Google on.
+3. In Vercel (builder project), add `GOOGLE_SIGNIN` = `1` and redeploy. The "Continue with Google"
+   button then appears.

@@ -1,0 +1,6 @@
+{
+  "name": "okike-sites",
+  "private": true,
+  "type": "module",
+  "description": "Serves sites published from OKIKE Studio."
+}
