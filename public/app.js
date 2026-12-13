@@ -1,5 +1,5 @@
 import { parseReply, mergeFiles } from "./shared/parse.js";
-import { buildPreview, resolvePage } from "./shared/preview.js";
+import { buildPreview, resolvePage, fullSiteDocument } from "./shared/preview.js";
 import { makeZip, dataUrlToBytes } from "./shared/zip.js";
 import { PRESETS, PRESET_IDS, SECTIONS, SECTION_TYPES, LAYOUTS, layoutFor, renderSite } from "./shared/kit.js";
 import { extractJson, normalizePlan, normalizeSite, normalizeSection, pagesToText, textToPages, partialSections } from "./shared/site.js";
@@ -265,6 +265,7 @@ function render() {
   $("stop").hidden = !busy;
   $("download").disabled = !hasSite() || busy;
   $("code").disabled = !hasSite();
+  $("fullview").disabled = !hasSite();
   $("undo").disabled = !hasSite() || !current.history?.length || busy;
   $("edit-mode").disabled = st !== "site" || busy;
   if (st !== "site") editMode = false;
@@ -1227,6 +1228,19 @@ $("device").onclick = () => {
   const phone = $("preview-wrap").classList.toggle("phone");
   $("device").title = phone ? "Desktop view" : "Phone view";
   $("device").querySelector("span").textContent = phone ? "Desktop view" : "Phone view";
+};
+$("fullview").onclick = () => {
+  if (!hasSite()) return;
+  const html = fullSiteDocument(current.files, page, { assets: assetsFor(current), title: `${current.site?.name || "Your site"} (preview)` });
+  const url = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.target = "_blank";
+  a.rel = "noopener";
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10 * 60 * 1000);
 };
 $("code").onclick = () => {
   $("code-view").hidden = !$("code-view").hidden;

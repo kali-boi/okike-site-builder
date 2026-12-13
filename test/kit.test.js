@@ -173,3 +173,17 @@ test("different sites get different layouts, and the same site keeps its own", (
   assert.equal(pick("Mama Put"), pick("Mama Put"));
   assert.match(catalogueText(), /layout/);
 });
+
+test("full-screen view holds every page and opens on the one being looked at", async () => {
+  const { fullSiteDocument } = await import("../public/shared/preview.js");
+  const { renderSite } = await import("../public/shared/kit.js");
+  const { normalizeSite } = await import("../public/shared/site.js");
+  const { TEMPLATES } = await import("../public/shared/templates.js");
+  const files = renderSite(normalizeSite(TEMPLATES[0].site));
+  const names = Object.keys(files).filter((n) => n.endsWith(".html"));
+  const doc = fullSiteDocument(files, names[1] || names[0], { title: "Test <site>" });
+  assert.equal((doc.match(/<script>/g) || []).length, 1, "only the viewer's own script is a real tag");
+  assert.match(doc, /<title>Test site<\/title>/);
+  assert.ok(doc.includes(`go(${JSON.stringify(names[1] || names[0])})`));
+  for (const n of names) assert.ok(doc.includes(JSON.stringify(n)), n);
+});

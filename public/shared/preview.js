@@ -67,3 +67,47 @@ export function resolvePage(files, href) {
   }
   return null;
 }
+
+// A stand-alone page that shows the whole site full screen, in its own tab, with links between
+// pages working. Each page is a ready preview document; the frame inside swaps pages on click.
+export function fullSiteDocument(files, start, opts = {}) {
+  const pages = {};
+  for (const name of Object.keys(files)) if (/\.html$/i.test(name)) pages[name] = buildPreview(files, name, { assets: opts.assets });
+  const first = pages[start] ? start : pages["index.html"] ? "index.html" : Object.keys(pages)[0];
+  const data = JSON.stringify(pages).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
+  const title = String(opts.title || "Site preview").replace(/[<>&"]/g, "");
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${title}</title>
+<style>html,body{margin:0;height:100%;background:#fff}iframe{display:block;border:0;width:100%;height:100%}</style>
+</head>
+<body>
+<iframe id="site" title="${title}"></iframe>
+<script>
+var pages = ${data};
+var frame = document.getElementById("site");
+var want = "";
+function go(href) {
+  var parts = String(href || "").split("#");
+  var name = parts[0].split("?")[0].replace(/^\\.?\\//, "").toLowerCase() || "index.html";
+  if (!pages[name] && pages[name + ".html"]) name += ".html";
+  if (!pages[name]) return;
+  want = parts[1] || "";
+  frame.srcdoc = pages[name];
+}
+frame.addEventListener("load", function () {
+  if (!want) return;
+  try { var el = frame.contentDocument.getElementById(want); if (el) el.scrollIntoView(); } catch (e) {}
+});
+addEventListener("message", function (e) {
+  if (e.source === frame.contentWindow && e.data && e.data.type === "okike-nav") go(e.data.href);
+});
+go(${JSON.stringify(first)});
+</script>
+</body>
+</html>
+`;
+}
