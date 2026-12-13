@@ -124,6 +124,7 @@ export const DEFAULT_MODEL = "gemini-flash";
 // Gemini Flash writes the best pages but its free plan allows only about 20 requests a day,
 // so it's saved for whole-site builds; quick steps go to Groq (about 1,000 a day).
 export const ROUTES = {
+  chat: ["groq-gpt-oss-120b", "groq-gpt-oss-20b", "gemini-flash-lite", "gemini-flash", "openrouter-free"],
   plan: ["groq-gpt-oss-120b", "gemini-flash-lite", "gemini-flash", "openrouter-free"],
   section: ["groq-gpt-oss-120b", "gemini-flash-lite", "gemini-flash", "openrouter-free"],
   build: ["gemini-flash", "gemini-flash-lite", "groq-gpt-oss-120b", "qwen-coder-free"],

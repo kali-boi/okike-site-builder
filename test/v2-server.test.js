@@ -74,3 +74,31 @@ test("builds run out but planning still works", async () => {
   assert.match(blocked.error, /free runs/);
   assert.equal((await call({ mode: "plan", prompt: "a bakery" })).status, 200);
 });
+
+test("chat: asks when unclear, plans, builds, then edits or restyles", async () => {
+  const ask = await call({ mode: "chat", prompt: "hi", stage: "describe" });
+  assert.equal(ask.status, 200);
+  assert.equal(ask.json.action, "ask");
+  assert.ok(ask.json.reply.length > 5);
+  assert.equal(ask.events.at(-1).remaining, 23); // chat gets 6x the daily allowance
+
+  const plan = await call({ mode: "chat", prompt: "a website for my bakery in Enugu", stage: "describe", history: [{ role: "user", text: "hi" }, { role: "assistant", text: ask.json.reply }] });
+  assert.equal(plan.json.action, "plan");
+  assert.match(plan.json.brief, /bakery/);
+
+  const build = await call({ mode: "chat", prompt: "looks good, build it", stage: "plan" });
+  assert.equal(build.json.action, "build");
+
+  const edit = await call({ mode: "chat", prompt: "add a page for our cakes", stage: "site", site: { name: "Bakery", pages: [{ title: "Home", file: "index.html", sections: [{ type: "hero", heading: "Fresh bread" }] }] } });
+  assert.equal(edit.json.action, "edit");
+  assert.match(edit.json.instruction, /cakes/);
+
+  const style = await call({ mode: "chat", prompt: "make the colours warmer", stage: "site" });
+  assert.equal(style.json.action, "style");
+});
+
+test("chat: bad requests are turned away", async () => {
+  assert.equal((await call({ mode: "chat", prompt: "" })).status, 400);
+  const odd = await call({ mode: "chat", prompt: "hello there friend", stage: "nonsense", history: "not a list" });
+  assert.equal(odd.status, 200); // unknown stage falls back to describe, bad history is ignored
+});

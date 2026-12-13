@@ -1,15 +1,16 @@
 # OKIKE Site Builder (first version)
 
-Describe a website in plain words. The AI writes a short plan you can change, then builds the site from a design kit. Click any part of the preview to change just that part, restyle it instantly, add your logo and photos, and download it as a .zip.
+Chat about the website you want, in plain words. The chat sits on the left and the live preview on the right. The AI asks when something is unclear, sketches a plan you can change, builds the site from a design kit, and keeps changing it as you talk. Click any part of the preview to change just that part, restyle it instantly, add your logo and photos, and download it as a .zip.
 
 Runs entirely on free tiers: free AI models (Google Gemini or OpenRouter free models) and free hosting (Vercel Hobby). Claude and paid credits plug in later by changing config, not code.
 
 **Setup steps:** see [SETUP.md](SETUP.md).
 
 ## What it does
-- **Plan step:** the AI first reads the description and writes a plan: name, look, colours, tone, pages and their sections, contact details. It asks one question if something essential is missing. You edit the plan, then build.
+- **Natural conversation:** say things like "make it warmer" or "add a page for our prices". A fast free model (Groq) reads each message and decides what to do: answer, ask one question, plan, build, change the site, or just restyle it. Whole builds go to Gemini.
+- **Plan step:** the AI first reads the description and writes a plan: name, look, colours, tone, pages and their sections, contact details. It asks one question if something essential is missing. You change it in the chat or under Design, then say "build it".
 - **Design kit:** 6 looks (Modern, Classic, Bold, Warm, Minimal, Elegant) and 21 ready section templates (hero, menu, pricing, gallery, reviews, opening hours, FAQ, contact and more). The AI fills in the sections as JSON instead of writing raw HTML, so sites look polished, work on phones and don't break.
-- **Click to edit:** press Edit sections, click any part of the page, and describe the change. Only that section is redone. Move sections up or down, remove them, or add a new one that the AI writes.
+- **Click to edit:** press Select, click any part of the page, and describe the change in the chat. Only that section is redone. Move sections up or down, remove them, or add a new one that the AI writes.
 - **Style and details:** change the look, colours, name, phone, WhatsApp, email, address and hours instantly, with no AI call. Upload a logo and up to 8 photos; they're shrunk in the browser and go into the site and the .zip.
 - **Auto-check:** after every change it fixes broken links, adds a missing hero or empty-page placeholder, fixes hard-to-read colours, and lists what's left to fill in (placeholders, missing WhatsApp number, contact details).
 - Live preview with page tabs, phone and desktop views, and working links between pages.
@@ -25,7 +26,7 @@ Runs entirely on free tiers: free AI models (Google Gemini or OpenRouter free mo
 - `lib/limits.js` holds the free-tier counter and the `chargeCredits` hook for paid credits.
 - Preview runs in a sandboxed frame so generated code can't touch the app.
 - `public/shared/kit.js` is the design kit (looks, sections, renderer). `site.js` cleans whatever JSON the AI returns into a safe shape. `check.js` is the auto-check. The same files run in the browser and in tests, and the kit's section list is what the AI is told about (`lib/prompt.js`).
-- Planning has its own daily allowance (3 times the build allowance), so trying plans doesn't use up builds.
+- Planning has its own daily allowance (3 times the build allowance) and chat messages another (6 times), so talking and trying plans doesn't use up builds.
 - Sites made with the first version still open and can be edited the old way.
 
 ## Not in this version (next phases of the plan)

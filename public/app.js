@@ -7,9 +7,11 @@ import { autoFixSite, checkFiles, fixPhotoRefs, usePhotos } from "./shared/check
 
 const $ = (id) => document.getElementById(id);
 const STORE = "okike.sites.v1";
+const DRAFT_STORE = "okike.draft.v1";
 const ASSET_STORE = (id) => `okike.assets.${id}`;
 const MAX_HISTORY = 15;
 const MAX_PHOTOS = 8;
+const MAX_CHAT = 60;
 
 // [label, prompt, card colours]
 const EXAMPLES = [
@@ -22,10 +24,13 @@ const EXAMPLES = [
 let state = load();
 let current = state.sites.find((s) => s.id === state.currentId) || null;
 let page = "index.html";
-let running = null; // AbortController while the AI is writing
+let running = null; // AbortController while the AI is working
+let busyKind = null; // "build" | "change" while the preview should show the busy screen
+let pending = ""; // what the typing bubble says
 let editMode = false;
 let selected = null; // index of the selected section on the current page
-let draft = { prompt: "", plan: null, assets: {} }; // a site that's still being planned
+let panel = "chat"; // chat | design
+let draft = loadDraft(); // a site that's still being talked about or planned
 
 // ---------- storage ----------
 function load() {
@@ -35,13 +40,21 @@ function load() {
   } catch {}
   return { sites: [], currentId: null };
 }
+function loadDraft() {
+  try {
+    const d = JSON.parse(localStorage.getItem(DRAFT_STORE));
+    if (d && Array.isArray(d.chat)) return { prompt: d.prompt || "", plan: d.plan ? normalizePlan(d.plan) : null, chat: d.chat, assets: {} };
+  } catch {}
+  return { prompt: "", plan: null, chat: [], assets: {} };
+}
 function save() {
   state.currentId = current?.id || null;
   try {
     // Photos are big, so they live under their own key per site.
-    const slim = state.sites.map(({ assets, ...rest }) => rest);
+    const slim = state.sites.map(({ assets, ...rest }) => ({ ...rest, chat: (rest.chat || []).slice(-MAX_CHAT) }));
     localStorage.setItem(STORE, JSON.stringify({ ...state, sites: slim }));
     if (current?.assets) localStorage.setItem(ASSET_STORE(current.id), JSON.stringify(current.assets));
+    localStorage.setItem(DRAFT_STORE, JSON.stringify({ prompt: draft.prompt, plan: draft.plan, chat: draft.chat.slice(-MAX_CHAT) }));
   } catch {
     setStatus("Your browser storage is full. Download your site to keep it, or remove some photos.", true);
   }
@@ -59,6 +72,7 @@ function assetsFor(site) {
 }
 const photoKeys = (assets) => Object.keys(assets).filter((k) => k.startsWith("images/photo-")).sort((a, b) => parseInt(a.slice(13)) - parseInt(b.slice(13)));
 const photoCount = (assets) => photoKeys(assets).length;
+const photosNow = () => photoCount(current ? assetsFor(current) : draft.assets);
 
 // ---------- UI helpers ----------
 function setStatus(text, isError = false) {
@@ -82,17 +96,127 @@ function pageTitle(file) {
 }
 const currentPage = () => (isKit() ? current.site.pages.find((p) => p.file === page) : null);
 const sectionLabel = (type) => (type === "hero-split" ? "Banner with photo" : type === "cta" ? "Call to action" : type === "faq" ? "Questions" : type[0].toUpperCase() + type.slice(1));
-
-const slug = (name) => String(name || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
-// Step 2: a live sketch of the plan, so people can see what will be built.
+function step() {
+  if (current) return isKit() ? "site" : "legacy";
+  return draft.plan ? "plan" : "describe";
+}
+
+// ---------- the conversation ----------
+function convo() {
+  if (!current) return draft.chat;
+  if (!current.chat) current.chat = [];
+  return current.chat;
+}
+function say(text, kind) {
+  if (!text) return;
+  convo().push(kind ? { role: "assistant", text, kind } : { role: "assistant", text });
+  save();
+  render();
+}
+// What the AI sees of the talk so far: plain lines, no notes or errors.
+function talkSoFar(list) {
+  return list
+    .filter((m) => !m.kind || m.kind === "plan")
+    .slice(-12)
+    .map((m) => ({ role: m.role === "user" ? "user" : "assistant", text: String(m.text).slice(0, 1500) }));
+}
+
+function greeting() {
+  if (current && isKit()) return `This is ${current.name}. Tell me what to change, like "make the colours warmer" or "add a page for our prices". You can also press Select and click any part of the page.`;
+  if (current) return `This is ${current.name}. Tell me what to change and I'll update the pages.`;
+  return "Hi, I'm here to build your website. Tell me about the business or project in your own words, and I'll plan the pages for you to check.";
+}
+
+// A plan card, drawn from the plan form so edits in Design show here too.
+function planCard() {
+  const box = document.createElement("div");
+  box.className = "plan-card";
+  const list = textToPages($("plan-pages").value);
+  const name = $("plan-name").value.trim() || "Your site";
+  const n = list.reduce((a, p) => a + p.sections.length, 0);
+  box.style.setProperty("--brand", $("plan-brand").value || "#1f3a2e");
+  box.innerHTML = `<div class="plan-card-head"><i></i><div><strong>${esc(name)}</strong><small>${list.length} page${list.length === 1 ? "" : "s"} · ${n} sections · ${esc(PRESETS[$("plan-preset").value]?.label || "")}</small></div></div>
+    <ul>${list.map((p) => `<li><b>${esc(p.title)}</b><span>${p.sections.length ? esc(p.sections.map(sectionLabel).join(", ")) : "Sections picked by the AI"}</span></li>`).join("")}</ul>
+    ${draft.plan?.question && !$("plan-answer").value.trim() ? `<p class="plan-q">${esc(draft.plan.question)}</p>` : ""}
+    <div class="plan-actions"><button type="button" class="primary small" data-act="build">Build it</button><button type="button" class="ghost small" data-act="details">Edit details</button></div>`;
+  box.querySelector('[data-act="build"]').onclick = () => run(() => buildFromPlan());
+  box.querySelector('[data-act="details"]').onclick = () => setPanel("design");
+  return box;
+}
+
+function bubble(m) {
+  const row = document.createElement("div");
+  if (m.kind === "note" || m.kind === "error") {
+    row.className = `note${m.kind === "error" ? " error" : ""}`;
+    row.textContent = m.text;
+    return row;
+  }
+  row.className = `msg ${m.role === "user" ? "me" : "ai"}`;
+  if (m.role !== "user") row.innerHTML = `<span class="avatar" aria-hidden="true">O</span>`;
+  const b = document.createElement("div");
+  b.className = "bubble";
+  b.textContent = m.text;
+  row.append(b);
+  return row;
+}
+
+function renderThread() {
+  const box = $("thread");
+  const list = convo();
+  box.innerHTML = "";
+  box.append(bubble({ role: "assistant", text: greeting() }));
+  if (!list.length && step() === "describe") {
+    const chips = document.createElement("div");
+    chips.className = "suggestions";
+    for (const [label, text] of EXAMPLES) {
+      const c = document.createElement("button");
+      c.type = "button";
+      c.className = "chip";
+      c.textContent = label;
+      c.onclick = () => fillComposer(text);
+      chips.append(c);
+    }
+    box.append(chips);
+  }
+  // The plan card follows the newest plan message while the site isn't built yet.
+  const lastPlan = step() === "plan" ? list.map((m) => m.kind).lastIndexOf("plan") : -1;
+  list.forEach((m, i) => {
+    if (m.kind === "plan") {
+      if (i === lastPlan) box.append(planCard());
+      else box.append(bubble({ role: "assistant", text: m.text }));
+    } else box.append(bubble(m));
+  });
+  if (running) {
+    const row = document.createElement("div");
+    row.className = "msg ai typing";
+    row.innerHTML = `<span class="avatar" aria-hidden="true">O</span><div class="bubble"><span class="dots"><i></i><i></i><i></i></span><span class="typing-text"></span></div>`;
+    row.querySelector(".typing-text").textContent = pending;
+    box.append(row);
+  }
+  box.scrollTop = box.scrollHeight;
+}
+
+function fillComposer(text) {
+  const c = $("composer");
+  c.value = text;
+  grow();
+  c.focus();
+}
+function grow() {
+  const c = $("composer");
+  c.style.height = "auto";
+  c.style.height = Math.min(c.scrollHeight, 200) + "px";
+}
+
+// Step 2 on the right: a live sketch of the plan.
 function renderOutline() {
   const box = $("plan-outline");
   const list = textToPages($("plan-pages").value);
   const name = $("plan-name").value.trim() || "Your site";
-  box.style.setProperty("--brand", $("plan-brand").value || "#c2552b");
-  box.innerHTML = `<h3>${esc(name)}</h3><p>${list.length} page${list.length === 1 ? "" : "s"}, ${list.reduce((n, p) => n + p.sections.length, 0)} sections. Edit the plan on the left and this updates.</p>
+  box.style.setProperty("--brand", $("plan-brand").value || "#1f3a2e");
+  box.innerHTML = `<p class="eyebrow">The plan</p><h3>${esc(name)}</h3><p class="lead">${list.length} page${list.length === 1 ? "" : "s"}. Ask for changes in the chat, or say "build it".</p>
     <div class="outline-grid">${list
       .map(
         (p) => `<div class="outline-page"><header><i></i>${esc(p.title)}</header><ol>${
@@ -104,20 +228,14 @@ function renderOutline() {
       .join("")}</div>`;
 }
 
-function step() {
-  if (current) return isKit() ? "site" : "legacy";
-  return draft.plan ? "plan" : "describe";
+function setPanel(p) {
+  panel = p;
+  render();
 }
 
 function render() {
   const st = step();
   const busy = Boolean(running);
-  $("create-box").hidden = st !== "describe";
-  $("plan-box").hidden = st !== "plan";
-  $("edit-box").hidden = st !== "site";
-  $("legacy-box").hidden = st !== "legacy";
-  $("go").textContent = { describe: "Plan my site", plan: "Build from this plan", site: "Apply change", legacy: "Apply change" }[st];
-  $("back").hidden = st !== "plan" || busy;
   $("go").disabled = busy;
   $("stop").hidden = !busy;
   $("download").disabled = !hasSite() || busy;
@@ -128,7 +246,28 @@ function render() {
   $("edit-mode").setAttribute("aria-pressed", String(editMode));
   if (!editMode) selected = null;
 
-  // tabs
+  // panels
+  $("tab-chat").setAttribute("aria-selected", String(panel === "chat"));
+  $("tab-design").setAttribute("aria-selected", String(panel === "design"));
+  $("chat-pane").hidden = panel !== "chat";
+  $("design-pane").hidden = panel !== "design";
+  $("plan-box").hidden = st !== "plan";
+  $("style-box").hidden = st !== "site";
+  $("design-empty").hidden = st === "plan" || st === "site";
+  $("site-title").textContent = current?.name || (draft.plan && $("plan-name").value.trim()) || "New site";
+  $("sites-count").textContent = state.sites.length ? `Your sites (${state.sites.length})` : "Your sites";
+  $("mobile-preview").textContent = $("app").classList.contains("show-preview") ? "Chat" : "Preview";
+
+  // composer
+  const sec = editMode && selected != null && currentPage()?.sections[selected];
+  $("composer").placeholder = sec
+    ? `What should change in the ${sectionLabel(sec.type).toLowerCase()} section?`
+    : { describe: "Describe the website you want…", plan: 'Ask for changes, or say "build it"…', site: "Ask for a change…", legacy: "Ask for a change…" }[st];
+  const n = photoCount(draft.assets);
+  $("attach-note").hidden = Boolean(current) || !n;
+  $("attach-note").textContent = n ? `${n} photo${n > 1 ? "s" : ""} attached. I'll use them in the site.` : "";
+
+  // page tabs
   const tabs = $("tabs");
   tabs.innerHTML = "";
   if (hasSite() && !current.files[page]) page = "index.html";
@@ -146,20 +285,9 @@ function render() {
     tabs.appendChild(b);
   }
 
-  // stepper, sites menu, busy screen
-  const stepNow = st === "plan" && busy ? "build" : st === "legacy" ? "site" : st;
-  const order = ["describe", "plan", "build", "site"];
-  for (const li of $("stepper").children) {
-    const i = order.indexOf(li.dataset.step), at = order.indexOf(stepNow);
-    li.className = i < at ? "done" : i === at ? "on" : "";
-    if (i === at) li.setAttribute("aria-current", "step");
-    else li.removeAttribute("aria-current");
-  }
-  $("sites-count").textContent = state.sites.length ? `Your sites (${state.sites.length})` : "Your sites";
-  $("busy").hidden = !busy;
-  $("busy-title").textContent = { describe: "Planning your site", build: "Building your pages", site: "Making your change" }[stepNow] || "Working";
-
   // preview
+  $("busy").hidden = !(busy && busyKind);
+  $("busy-title").textContent = busyKind === "build" ? "Building your pages" : "Making your change";
   $("empty").hidden = hasSite();
   $("welcome").hidden = st !== "describe";
   $("plan-outline").hidden = st !== "plan";
@@ -167,16 +295,15 @@ function render() {
   $("browser").hidden = !hasSite();
   $("edit-banner").hidden = !(editMode && selected == null);
   $("preview").hidden = !hasSite();
-  if (hasSite()) $("address").textContent = `${slug(current.name) || "my-site"}.okike.site/${page === "index.html" ? "" : page}`;
   if (hasSite()) {
     const doc = buildPreview(current.files, page, { assets: assetsFor(current), editMode, selected });
     if ($("preview").srcdoc !== doc) $("preview").srcdoc = doc;
   }
 
+  renderThread();
   renderSectionBox();
   if (st === "site") renderStyleBox();
   renderChecks();
-  renderPhotosNote();
 
   // code view
   if (hasSite() && !$("code-view").hidden) {
@@ -188,7 +315,7 @@ function render() {
     $("code-text").textContent = current.files[keep] || "";
   }
 
-  // projects
+  // your sites
   const list = $("project-list");
   list.innerHTML = "";
   for (const s of [...state.sites].sort((a, b) => b.updatedAt - a.updatedAt)) {
@@ -227,13 +354,12 @@ function renderSectionBox() {
   const pg = currentPage();
   const sec = editMode && pg && selected != null ? pg.sections[selected] : null;
   $("section-box").hidden = !sec;
-  $("site-change").hidden = Boolean(sec);
   if (!sec) return;
-  $("section-title").textContent = `${sectionLabel(sec.type)} section (${selected + 1} of ${pg.sections.length})`;
+  $("section-title").textContent = `${sectionLabel(sec.type)} (${selected + 1} of ${pg.sections.length})`;
   $("section-up").disabled = selected === 0 || Boolean(running);
   $("section-down").disabled = selected === pg.sections.length - 1 || Boolean(running);
   $("section-remove").disabled = pg.sections.length <= 1 || Boolean(running);
-  $("section-apply").disabled = Boolean(running);
+  $("section-add").disabled = Boolean(running);
 }
 
 function renderStyleBox() {
@@ -278,11 +404,6 @@ function renderChecks() {
   }
 }
 
-function renderPhotosNote() {
-  const n = photoCount(draft.assets);
-  $("first-photos-note").textContent = n ? `${n} photo${n > 1 ? "s" : ""} added. The AI will use them in the site.` : "";
-}
-
 // ---------- the site pipeline: JSON -> checked -> pages ----------
 function applySite(rawSite, { record = true, label = "" } = {}) {
   const assets = assetsFor(current);
@@ -322,11 +443,12 @@ async function loadModels() {
 }
 
 // ---------- talking to the AI ----------
-async function callAI(body, progress) {
+async function callAI(body, { label = "Thinking…", progress, kind = null } = {}) {
   running = new AbortController();
+  busyKind = kind;
+  pending = label;
+  setStatus(label);
   render();
-  $("log").textContent = "";
-  $("log-box").hidden = false;
   let reply = "";
   let remaining;
   try {
@@ -356,13 +478,9 @@ async function callAI(body, progress) {
         const ev = JSON.parse(line.slice(6));
         if (ev.type === "delta") {
           reply += ev.text;
-          $("log").textContent = reply.slice(-4000);
-          $("log").scrollTop = $("log").scrollHeight;
-          if (progress) setStatus(progress(reply));
-        } else if (ev.type === "model") {
-          $("log").textContent = `Using ${ev.label}…\n`;
+          if (progress) setPending(progress(reply));
         } else if (ev.type === "retry") {
-          setStatus("That model was busy, trying another free one…");
+          setPending("That model was busy, trying another free one…");
         } else if (ev.type === "error") {
           failed = ev.message;
         } else if (ev.type === "done") {
@@ -374,7 +492,15 @@ async function callAI(body, progress) {
     return { reply, remaining };
   } finally {
     running = null;
+    busyKind = null;
+    pending = "";
   }
+}
+function setPending(text) {
+  pending = text;
+  setStatus(text);
+  const t = document.querySelector("#thread .typing-text");
+  if (t) t.textContent = text;
 }
 
 function jsonFrom(reply) {
@@ -385,22 +511,26 @@ function jsonFrom(reply) {
 const left = (n, what = "free runs") => (n != null ? ` ${n} ${what} left today.` : "");
 const countSections = (text) => (text.match(/"type"\s*:/g) || []).length;
 
-// Step 1 -> 2: ask for a plan.
-async function makePlan() {
-  const prompt = $("prompt").value.trim();
-  if (!prompt) return setStatus("Describe your website first.", true);
-  setStatus("Reading your description and planning the site…");
-  const { reply, remaining } = await callAI({ mode: "plan", prompt, photos: photoCount(draft.assets) });
+// Describe -> plan.
+async function makePlan(prompt, extra = "") {
+  const { remaining } = await planFor(prompt, extra);
+  const p = draft.plan;
+  const pagesText = p.pages.map((x) => x.title).join(", ");
+  convo().push({ role: "assistant", kind: "plan", text: `Plan for ${p.name}: ${pagesText}.${p.summary ? ` ${p.summary}` : ""}` });
+  save();
+  render();
+  setStatus(`Plan ready.${left(remaining, "free plans")}`);
+}
+async function planFor(prompt, extra = "") {
+  const { reply, remaining } = await callAI({ mode: "plan", prompt: extra ? `${prompt}\n${extra}` : prompt, photos: photosNow() }, { label: "Planning your pages…" });
   draft.prompt = prompt;
   draft.plan = normalizePlan(jsonFrom(reply));
   fillPlanForm(draft.plan);
-  render();
-  setStatus(`Plan ready. Check it, change anything, then build.${left(remaining, "free plans")}`);
+  return { remaining };
 }
 
 function fillPlanForm(plan) {
   const theme = PRESETS[plan.preset] || PRESETS.modern;
-  $("plan-summary").textContent = [plan.summary, plan.tone && `Tone: ${plan.tone}.`].filter(Boolean).join(" ");
   $("plan-question").hidden = !plan.question;
   $("plan-question-text").textContent = plan.question;
   $("plan-answer").value = "";
@@ -438,90 +568,165 @@ function readPlanForm() {
   });
 }
 
-// Step 2 -> 3: build the site from the plan.
+// Plan -> site.
 async function buildFromPlan() {
+  if (!draft.plan) return;
   const plan = readPlanForm();
   const n = plan.pages.reduce((a, p) => a + p.sections.length, 0);
-  setStatus(`Building ${plan.pages.length} page${plan.pages.length > 1 ? "s" : ""}… this can take a minute on free models.`);
+  setPanel("chat");
   const { reply, remaining } = await callAI(
     { mode: "build", prompt: draft.prompt, plan, photos: photoCount(draft.assets) },
-    (text) => `Writing… ${Math.min(countSections(text), n)} of about ${n} sections`,
+    { label: `Building ${plan.pages.length} page${plan.pages.length > 1 ? "s" : ""}…`, kind: "build", progress: (text) => `Writing ${Math.min(countSections(text), n)} of about ${n} sections…` },
   );
   const raw = jsonFrom(reply);
-  current = { id: crypto.randomUUID(), name: plan.name, prompt: draft.prompt, plan, site: null, files: {}, assets: draft.assets, history: [], updatedAt: 0 };
+  current = { id: crypto.randomUUID(), name: plan.name, prompt: draft.prompt, plan, site: null, files: {}, assets: draft.assets, chat: draft.chat, history: [], updatedAt: 0 };
   state.sites.push(current);
   page = "index.html";
   // Keep what the owner set in the plan, even if the AI drifted.
   applySite({ ...raw, name: raw.name || plan.name, preset: plan.preset, colors: plan.colors, contact: { ...(raw.contact || {}), ...plan.contact } }, { record: false });
-  draft = { prompt: "", plan: null, assets: {} };
-  $("prompt").value = "";
+  draft = { prompt: "", plan: null, chat: [], assets: {} };
   const c = current.checks;
-  setStatus(`Your site is ready.${c.fixed.length ? ` The auto-check fixed ${c.fixed.length} thing${c.fixed.length > 1 ? "s" : ""}.` : ""}${c.notes.length ? " See Checks for details to fill in." : ""} Press Edit sections to change any part.${left(remaining)}`);
+  say(
+    `Built ${current.site.pages.length} page${current.site.pages.length > 1 ? "s" : ""}.${c.fixed.length ? ` The auto-check fixed ${c.fixed.length} thing${c.fixed.length > 1 ? "s" : ""}.` : ""}${c.notes.length ? ` ${c.notes.length} detail${c.notes.length > 1 ? "s" : ""} to fill in under Design.` : ""}`,
+    "note",
+  );
+  say("Your site is ready. Tell me anything you'd like changed, or press Select and click a part of the page.");
+  setStatus(left(remaining).trim());
 }
 
 // Whole-site change.
-async function changeSite() {
-  const prompt = $("edit-prompt").value.trim();
-  if (!prompt) return setStatus("Type the change you want first.", true);
-  setStatus("Making your change…");
-  const { reply, remaining } = await callAI({ mode: "edit-site", prompt, site: current.site, photos: photoCount(assetsFor(current)) });
+async function changeSite(instruction) {
+  const { reply, remaining } = await callAI({ mode: "edit-site", prompt: instruction, site: current.site, photos: photoCount(assetsFor(current)) }, { label: "Updating your site…", kind: "change" });
   const raw = jsonFrom(reply);
   if (!Array.isArray(raw.pages)) throw new Error("The AI didn't send the whole site back. Please try again.");
   applySite(raw);
-  $("edit-prompt").value = "";
-  setStatus(`Done.${left(remaining)}`);
+  say("Done. Press Undo if you liked it better before.", "note");
+  setStatus(left(remaining).trim());
 }
 
 // One section.
-async function changeSection() {
+async function changeSection(instruction) {
   const pg = currentPage();
-  const prompt = $("section-prompt").value.trim();
   if (!pg || selected == null) return;
-  if (!prompt) return setStatus("Type what to change in this section first.", true);
-  setStatus("Redoing this section…");
   const index = selected;
   const file = page;
-  const { reply, remaining } = await callAI({ mode: "section", prompt, site: current.site, section: pg.sections[index], photos: photoCount(assetsFor(current)) });
+  const label = sectionLabel(pg.sections[index].type).toLowerCase();
+  const { reply, remaining } = await callAI({ mode: "section", prompt: instruction, site: current.site, section: pg.sections[index], photos: photoCount(assetsFor(current)) }, { label: `Redoing the ${label} section…`, kind: "change" });
   const raw = jsonFrom(reply);
   const section = normalizeSection(raw.section || raw);
   const site = structuredClone(current.site);
   site.pages.find((p) => p.file === file).sections[index] = section;
   applySite(site);
-  $("section-prompt").value = "";
-  setStatus(`Section updated.${left(remaining)}`);
+  say(`I've updated the ${label} section. Anything else?`);
+  setStatus(left(remaining).trim());
 }
 
 // Older sites: the raw HTML editing flow.
-async function changeLegacy() {
-  const prompt = $("legacy-prompt").value.trim();
-  if (!prompt) return setStatus("Type the change you want first.", true);
-  setStatus("Making your change…");
-  const { reply, remaining } = await callAI({ mode: "edit", prompt, files: current.files }, (text) => `Writing… ${(text.match(/<<<FILE /g) || []).length} files so far`);
+async function changeLegacy(instruction) {
+  const { reply, remaining } = await callAI({ mode: "edit", prompt: instruction, files: current.files }, { label: "Updating your site…", kind: "change", progress: (text) => `Writing ${(text.match(/<<<FILE /g) || []).length} files so far…` });
   const parsed = parseReply(reply);
   if (!Object.keys(parsed.files).length && !parsed.deleted.length) throw new Error("The AI didn't return any files. Please try again, or try another model.");
   current.history = [...(current.history || []), { files: current.files }].slice(-MAX_HISTORY);
   current.files = mergeFiles(current.files, parsed);
   current.updatedAt = Date.now();
-  $("legacy-prompt").value = "";
   save();
   render();
   const issues = checkFiles(current.files);
-  setStatus(`${parsed.summary || "Done."}${issues.length ? ` Check: ${issues.slice(0, 2).join(" ")}` : ""}${left(remaining)}`, !parsed.complete);
+  say(`${parsed.summary || "Done."}${issues.length ? ` ${issues.slice(0, 2).join(" ")}` : ""}`);
+  setStatus(left(remaining).trim());
 }
 
-async function go() {
-  const st = step();
+// A colour or look change from the chat, done at once.
+function applyStyle(style) {
+  const preset = PRESET_IDS.includes(style?.preset) ? style.preset : null;
+  const hex = (v) => (/^#[0-9a-f]{6}$/i.test(String(v || "")) ? v : null);
+  const brand = hex(style?.brand), accent = hex(style?.accent);
+  if (!preset && !brand && !accent) return false;
+  if (current && isKit()) {
+    updateSite((s) => {
+      if (preset) {
+        s.preset = preset;
+        s.colors = { brand: PRESETS[preset].brand, accent: PRESETS[preset].accent };
+      }
+      s.colors = { ...s.colors, ...(brand ? { brand } : {}), ...(accent ? { accent } : {}) };
+    });
+  } else if (draft.plan) {
+    if (preset) {
+      $("plan-preset").value = preset;
+      $("plan-brand").value = PRESETS[preset].brand;
+      $("plan-accent").value = PRESETS[preset].accent;
+    }
+    if (brand) $("plan-brand").value = brand;
+    if (accent) $("plan-accent").value = accent;
+    draft.plan = { ...draft.plan, preset: $("plan-preset").value, colors: { brand: $("plan-brand").value, accent: $("plan-accent").value } };
+    save();
+    render();
+  } else return false;
+  return true;
+}
+
+// Run one piece of work, turning any failure into a calm line in the chat.
+async function run(fn) {
   try {
-    if (st === "describe") await makePlan();
-    else if (st === "plan") await buildFromPlan();
-    else if (st === "site") await (editMode && selected != null ? changeSection() : changeSite());
-    else await changeLegacy();
+    await fn();
   } catch (e) {
     running = null;
-    if (e.name === "AbortError") setStatus("Stopped.");
-    else setStatus(e.message, true);
+    busyKind = null;
+    pending = "";
+    if (e.name === "AbortError") say("Stopped.", "note");
+    else say(e.message, "error");
+    setStatus("");
   }
   render();
+}
+
+// The heart of it: one message from the owner.
+async function send(text) {
+  text = String(text || "").trim();
+  if (!text || running) return;
+  const list = convo();
+  const history = talkSoFar(list);
+  list.push({ role: "user", text });
+  $("composer").value = "";
+  grow();
+  save();
+  render();
+  const st = step();
+
+  await run(async () => {
+    if (st === "legacy") return changeLegacy(text);
+    if (st === "site" && editMode && selected != null) return changeSection(text);
+
+    const { reply } = await callAI({ mode: "chat", prompt: text, history, stage: st, plan: st === "plan" ? readPlanForm() : undefined, site: isKit() ? current.site : undefined, photos: photosNow() });
+    const data = jsonFrom(reply);
+    const action = String(data.action || "none");
+    const words = String(data.reply || "").trim();
+    const brief = String(data.brief || "").trim();
+    const instruction = String(data.instruction || "").trim() || text;
+    if (words) say(words);
+
+    if (st === "describe") {
+      if (action === "plan" || action === "build" || action === "edit") return makePlan(brief || text);
+      if (!words) say("Tell me a little more about what the site is for.");
+      return;
+    }
+    if (st === "plan") {
+      if (action === "build") return buildFromPlan();
+      if (action === "style" && applyStyle(data.style)) return;
+      if (action === "plan" || action === "edit") {
+        // Keep what's in the plan now (including edits made under Design), then add the change.
+        const now = readPlanForm();
+        const keep = `Current plan: ${now.name}, ${PRESETS[now.preset]?.label || now.preset} look.\nPages:\n${pagesToText(now.pages)}`;
+        const ask = brief && brief.includes(draft.prompt.slice(0, 40)) ? brief : `${draft.prompt}\nChanges: ${brief || text}`;
+        return makePlan(ask, keep);
+      }
+      return;
+    }
+    // site
+    if (action === "style" && applyStyle(data.style)) return say("Changed the look. Press Undo to go back.", "note");
+    if (action === "edit" || action === "build" || action === "style" || action === "plan") return changeSite(instruction);
+    if (!words) say("Tell me what you'd like to change.");
+  });
 }
 
 // ---------- section actions (instant, no AI) ----------
@@ -549,7 +754,7 @@ $("section-remove").onclick = () => {
   selected = null;
   render();
 };
-$("section-add").onclick = async () => {
+$("section-add").onclick = () => {
   const type = $("section-add-type").value;
   const i = selected;
   const file = page;
@@ -557,32 +762,34 @@ $("section-add").onclick = async () => {
   selected = i + 1;
   render();
   // Ask the AI to write the new section's content.
-  try {
-    setStatus(`Writing the new ${sectionLabel(type).toLowerCase()} section…`);
-    const pg = current.site.pages.find((p) => p.file === file);
-    const { reply, remaining } = await callAI({
-      mode: "section",
-      prompt: `Write this new ${type} section for the site, fitting what the other sections say. Use the real details the site already has.`,
-      site: current.site,
-      section: pg.sections[i + 1],
-      photos: photoCount(assetsFor(current)),
-    });
-    const section = normalizeSection({ ...jsonFrom(reply), type });
-    const site = structuredClone(current.site);
-    site.pages.find((p) => p.file === file).sections[i + 1] = section;
-    applySite(site, { record: false });
-    setStatus(`Added a ${sectionLabel(type).toLowerCase()} section.${left(remaining)}`);
-  } catch (e) {
-    running = null;
-    setStatus(e.name === "AbortError" ? "Stopped. The new section is there with a placeholder heading." : `${e.message} The new section is there with a placeholder heading.`, e.name !== "AbortError");
-    render();
-  }
+  run(async () => {
+    try {
+      const pg = current.site.pages.find((p) => p.file === file);
+      const { reply } = await callAI(
+        {
+          mode: "section",
+          prompt: `Write this new ${type} section for the site, fitting what the other sections say. Use the real details the site already has.`,
+          site: current.site,
+          section: pg.sections[i + 1],
+          photos: photoCount(assetsFor(current)),
+        },
+        { label: `Writing the new ${sectionLabel(type).toLowerCase()} section…`, kind: "change" },
+      );
+      const section = normalizeSection({ ...jsonFrom(reply), type });
+      const site = structuredClone(current.site);
+      site.pages.find((p) => p.file === file).sections[i + 1] = section;
+      applySite(site, { record: false });
+      say(`Added a ${sectionLabel(type).toLowerCase()} section.`, "note");
+    } catch (e) {
+      e.message = `${e.message} The new section is there with a placeholder heading.`;
+      throw e;
+    }
+  });
 };
 $("section-close").onclick = () => {
   selected = null;
   render();
 };
-$("section-apply").onclick = go;
 
 // ---------- style and details (instant, no AI) ----------
 function updateSite(fn) {
@@ -639,9 +846,19 @@ function renumberPhotos(assets) {
   list.forEach((v, i) => (assets[`images/photo-${i + 1}.jpg`] = v));
 }
 $("first-photos").onchange = async (e) => {
-  await addPhotos(e.target.files, draft.assets);
+  const files = e.target.files;
+  if (current && isKit()) {
+    const added = await addPhotos(files, assetsFor(current));
+    e.target.value = "";
+    if (added) {
+      applySite(current.site, { record: false });
+      say(`Added ${added} photo${added > 1 ? "s" : ""}. Tell me where to put ${added > 1 ? "them" : "it"}, or open Design and press "Put my photos into the site".`, "note");
+    }
+    return;
+  }
+  await addPhotos(files, draft.assets);
   e.target.value = "";
-  renderPhotosNote();
+  render();
 };
 $("photo-files").onchange = async (e) => {
   const assets = assetsFor(current);
@@ -675,7 +892,14 @@ function removeAsset(key) {
 }
 
 // ---------- toolbar and other actions ----------
-for (const id of ["plan-pages", "plan-name", "plan-brand"]) $(id).addEventListener("input", () => step() === "plan" && renderOutline());
+for (const id of ["plan-pages", "plan-name", "plan-brand", "plan-preset", "plan-answer"]) {
+  $(id).addEventListener("input", () => {
+    if (step() !== "plan") return;
+    renderOutline();
+    renderThread();
+    $("site-title").textContent = $("plan-name").value.trim() || "New site";
+  });
+}
 document.addEventListener("click", (e) => {
   const menu = $("sites-menu");
   if (menu.open && !menu.contains(e.target)) menu.open = false;
@@ -683,28 +907,34 @@ document.addEventListener("click", (e) => {
 $("project-list").addEventListener("click", (e) => {
   if (e.target.closest("button.open")) $("sites-menu").open = false;
 });
-$("go").onclick = go;
+$("go").onclick = () => send($("composer").value);
 $("stop").onclick = () => running?.abort();
-$("back").onclick = () => {
-  draft.plan = null;
+$("plan-build").onclick = () => run(() => buildFromPlan());
+$("composer").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+    e.preventDefault();
+    send($("composer").value);
+  }
+});
+$("composer").addEventListener("input", grow);
+$("tab-chat").onclick = () => setPanel("chat");
+$("tab-design").onclick = () => setPanel("design");
+$("mobile-preview").onclick = () => {
+  $("app").classList.toggle("show-preview");
   render();
-  setStatus("");
 };
-for (const id of ["prompt", "edit-prompt", "section-prompt", "legacy-prompt"]) {
-  $(id).addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) go();
-  });
-}
 $("new").onclick = () => {
   if (running) return;
   $("sites-menu").open = false;
   current = null;
-  draft = { prompt: "", plan: null, assets: {} };
-  $("prompt").value = "";
+  draft = { prompt: "", plan: null, chat: [], assets: {} };
+  panel = "chat";
+  $("app").classList.remove("show-preview");
+  $("composer").value = "";
   setStatus("");
   save();
   render();
-  $("prompt").focus();
+  $("composer").focus();
 };
 $("undo").onclick = () => {
   if (!current?.history?.length) return;
@@ -729,6 +959,7 @@ $("edit-mode").onclick = () => {
 };
 $("device").onclick = () => {
   const phone = $("preview-wrap").classList.toggle("phone");
+  $("device").title = phone ? "Desktop view" : "Phone view";
   $("device").querySelector("span").textContent = phone ? "Desktop view" : "Phone view";
 };
 $("code").onclick = () => {
@@ -759,8 +990,10 @@ window.addEventListener("message", (e) => {
     const i = Number(e.data.index);
     if (Number.isInteger(i) && currentPage()?.sections[i]) {
       selected = i;
+      panel = "chat";
+      $("app").classList.remove("show-preview");
       render();
-      $("section-prompt").focus();
+      $("composer").focus();
     }
   }
 });
@@ -772,26 +1005,18 @@ $("st-preset").innerHTML = presetOptions;
 $("section-add-type").innerHTML = SECTION_TYPES.map((t) => `<option value="${t}">${sectionLabel(t)}</option>`).join("");
 $("section-list").textContent = SECTION_TYPES.map((t) => `${t} (${SECTIONS[t].split(".")[0].toLowerCase()})`).join(", ");
 
-const chips = $("examples");
 for (const [label, text, c1, c2] of EXAMPLES) {
   const card = document.createElement("button");
   card.type = "button";
   card.className = "example-card";
   card.innerHTML = `<span class="swatch" style="background:linear-gradient(135deg,${c1},${c2})"></span><b>${esc(label)}</b><small>${esc(text)}</small>`;
   card.onclick = () => {
-    $("prompt").value = text;
-    $("prompt").focus();
-    setStatus("Example added. Change anything you like, then press Plan my site.");
+    $("app").classList.remove("show-preview");
+    fillComposer(text);
   };
   $("example-cards").appendChild(card);
-
-  const b = document.createElement("button");
-  b.className = "chip";
-  b.type = "button";
-  b.textContent = label;
-  b.onclick = () => ($("prompt").value = text);
-  chips.appendChild(b);
 }
 
+if (draft.plan) fillPlanForm(draft.plan);
 loadModels();
 render();
