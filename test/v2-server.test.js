@@ -102,3 +102,57 @@ test("chat: bad requests are turned away", async () => {
   const odd = await call({ mode: "chat", prompt: "hello there friend", stage: "nonsense", history: "not a list" });
   assert.equal(odd.status, 200); // unknown stage falls back to describe, bad history is ignored
 });
+
+test("build page by page, then change the site in small parts", async () => {
+  const p = await call({ mode: "plan", prompt: 'A salon called "Glow Studio" in Abuja with prices and a gallery. WhatsApp 0803 000 1111.' });
+  const plan = normalizePlan(p.json);
+  assert.ok(plan.pages.length >= 2);
+  const pages = [];
+  for (const [i, pg] of plan.pages.entries()) {
+    const r = await call({ mode: "page", prompt: "same", plan, page: pg, spread: i, photos: 1 });
+    assert.equal(r.status, 200);
+    assert.equal(r.json.file, pg.file);
+    assert.equal(r.json.sections.length, pg.sections.length);
+    pages.push(r.json);
+  }
+  assert.ok(pages[0].tagline !== undefined);
+  const site = autoFixSite(normalizeSite({ name: plan.name, preset: plan.preset, colors: plan.colors, contact: plan.contact, pages })).site;
+  assert.ok(renderSite(site)["index.html"].includes("Glow Studio"));
+
+  const addPlan = await call({ mode: "edit-plan", prompt: "add a team page", site });
+  assert.equal(addPlan.json.changes[0].action, "add");
+  assert.equal(addPlan.json.changes[0].file, "team.html");
+  const added = await call({ mode: "page", prompt: "add a team page", plan: { ...plan, pages: [...plan.pages, addPlan.json.changes[0]] }, page: addPlan.json.changes[0] });
+  assert.ok(added.json.sections.some((s) => s.type === "team"));
+
+  const editPlan = await call({ mode: "edit-plan", prompt: "add a faq section", site });
+  const change = editPlan.json.changes[0];
+  assert.equal(change.action, "edit");
+  const page = site.pages.find((x) => x.file === change.file);
+  const edited = await call({ mode: "edit-page", prompt: change.note, site, page });
+  assert.ok(edited.json.sections.some((s) => s.type === "faq"));
+  assert.equal(edited.events.at(-1).remaining, 4 * 10 - plan.pages.length - 4); // parts share a larger allowance
+
+  const look = await call({ mode: "edit-plan", prompt: "make it blue", site });
+  assert.equal(look.json.colors.brand, "#1f5fbf");
+  assert.equal(look.json.changes.length, 0);
+
+  assert.equal((await call({ mode: "page", prompt: "x", plan })).status, 400);
+  assert.equal((await call({ mode: "edit-page", prompt: "x", site })).status, 400);
+});
+
+test("chat sends the whole conversation as real turns", async () => {
+  const { buildJsonMessages } = await import("../lib/prompt.js");
+  const history = [
+    { role: "assistant", text: "Hi! What's the site for?" },
+    { role: "user", text: "My bakery, Sweet Crumbs" },
+    { role: "assistant", text: "Lovely. Where are you based?" },
+    { role: "user", text: "Enugu" },
+  ];
+  const { messages, maxTokens } = buildJsonMessages({ mode: "chat", prompt: "what did I call it?", history, stage: "describe" });
+  assert.deepEqual(messages.map((m) => m.role), ["user", "assistant", "user", "user"]);
+  assert.equal(messages[0].content, "My bakery, Sweet Crumbs");
+  assert.equal(JSON.parse(messages[1].content).reply, "Lovely. Where are you based?");
+  assert.match(messages.at(-1).content, /Latest message:\nwhat did I call it\?/);
+  assert.ok(maxTokens <= 1500);
+});

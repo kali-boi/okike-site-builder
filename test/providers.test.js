@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PassThrough } from "node:stream";
 
-process.env.GEMINI_API_KEY = "fake-gemini";
+process.env.GROQ_API_KEY = "fake-groq";
 process.env.OPENROUTER_API_KEY = "fake-openrouter";
 const { generateHandler } = await import("../lib/handler.js");
 const gemini = await import("../lib/providers/gemini.js");
@@ -32,13 +32,13 @@ test("Gemini stream yields text and skips thought parts", async () => {
   assert.equal(out, "Hello");
 });
 
-test("falls back from a rate-limited Gemini to OpenRouter", async () => {
-  const calls = [];
-  globalThis.fetch = async (url) => {
-    calls.push(url);
-    if (url.includes("googleapis")) return new Response("quota", { status: 429 });
+test("falls back from a rate-limited Groq model to the next Groq model", async () => {
+  const asked = [];
+  globalThis.fetch = async (url, init) => {
+    const body = JSON.parse(init.body);
+    asked.push(body.model);
+    if (body.model === "openai/gpt-oss-120b") return new Response("rate limit", { status: 429 });
     return new Response(sseBody([
-      ": keep-alive",
       JSON.stringify({ choices: [{ delta: { content: "Done.\n<<<FILE index.html>>>\n<h1>x</h1>\n<<<END FILE>>>" } }] }),
       "[DONE]",
     ]));
@@ -46,17 +46,51 @@ test("falls back from a rate-limited Gemini to OpenRouter", async () => {
   const req = new PassThrough();
   req.method = "POST";
   req.headers = { "x-forwarded-for": "1.2.3.4" };
-  req.end(JSON.stringify({ mode: "create", prompt: "a site", model: "gemini-flash" }));
+  req.end(JSON.stringify({ mode: "create", prompt: "a site", model: "groq-gpt-oss-120b" }));
   const res = new PassThrough();
   res.setHeader = () => {};
   let text = "";
   res.on("data", (c) => (text += c));
   await generateHandler(req, res);
   const events = text.split("\n\n").filter(Boolean).map((l) => JSON.parse(l.slice(6)));
-  const types = events.map((e) => e.type);
-  assert.deepEqual(types.filter((t) => t !== "model"), ["retry", "retry", "delta", "done"]); // flash -> lite -> openrouter
-  assert.equal(events.filter((e) => e.type === "model").at(-1).id, "openrouter-free");
-  assert.equal(calls.filter((u) => u.includes("openrouter")).length, 1);
+  assert.deepEqual(events.map((e) => e.type).filter((t) => t !== "model"), ["retry", "delta", "done"]);
+  assert.deepEqual(asked, ["openai/gpt-oss-120b", "openai/gpt-oss-20b"]);
+});
+
+test("Groq: a request too big for the free per-minute limit is never sent", async () => {
+  const groq = await import("../lib/providers/groq.js");
+  let sent = 0;
+  globalThis.fetch = async () => {
+    sent++;
+    return new Response("");
+  };
+  const huge = "x".repeat(30000);
+  await assert.rejects(async () => {
+    for await (const _ of groq.stream({ model: "openai/gpt-oss-120b", system: "s", messages: [{ role: "user", content: huge }], apiKey: "k", maxTokens: 5000, maxOutput: 5000, tpm: 8000 })) {
+    }
+  }, (e) => e.status === 413);
+  assert.equal(sent, 0);
+  const { room } = groq.replyRoom({ system: "s", messages: [{ role: "user", content: "x".repeat(9600) }], maxTokens: 5000, maxOutput: 5000, tpm: 8000 });
+  assert.ok(room > 3000 && room < 5000, `room ${room}`);
+});
+
+test("pages of one build start on different Groq models", async () => {
+  const asked = [];
+  globalThis.fetch = async (url, init) => {
+    asked.push(JSON.parse(init.body).model);
+    return new Response(sseBody([JSON.stringify({ choices: [{ delta: { content: '{"title":"Home","file":"index.html","sections":[]}' } }] }), "[DONE]"]));
+  };
+  for (const spread of [0, 1, 2]) {
+    const req = new PassThrough();
+    req.method = "POST";
+    req.headers = { "x-forwarded-for": "5.6.7.8" };
+    req.end(JSON.stringify({ mode: "page", prompt: "a bakery", model: "auto", spread, plan: { name: "B", pages: [{ title: "Home", file: "index.html" }] }, page: { title: "Home", file: "index.html", sections: ["hero"] } }));
+    const res = new PassThrough();
+    res.setHeader = () => {};
+    res.resume();
+    await generateHandler(req, res);
+  }
+  assert.deepEqual(asked, ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "llama-3.3-70b-versatile"]);
 });
 
 test("Groq stream: small reply cap, short thinking, text only", async () => {
@@ -77,6 +111,6 @@ test("Groq stream: small reply cap, short thinking, text only", async () => {
     ]));
   };
   let out = "";
-  for await (const t of groq.stream({ model: "openai/gpt-oss-120b", system: "s", messages: [{ role: "user", content: "u" }], apiKey: "k", maxTokens: 32000, maxOutput: 5000 })) out += t;
+  for await (const t of groq.stream({ model: "openai/gpt-oss-120b", system: "s", messages: [{ role: "user", content: "u" }], apiKey: "k", maxTokens: 32000, maxOutput: 5000, tpm: 8000 })) out += t;
   assert.equal(out, '{"a":1}');
 });

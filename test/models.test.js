@@ -11,12 +11,9 @@ test("no keys: only the practice model", () => {
   assert.equal(defaultModelId(), "mock");
 });
 
-test("a free Gemini key turns on Gemini and makes it the default", () => {
+test("Gemini is gone: a Gemini key alone turns nothing on", () => {
   process.env.GEMINI_API_KEY = "test";
-  const ids = publicModels().map((m) => m.id);
-  assert.ok(ids.includes("gemini-flash") && ids.includes("gemini-flash-lite"));
-  assert.ok(!ids.includes("qwen-coder-free"));
-  assert.equal(defaultModelId(), "gemini-flash");
+  assert.deepEqual(publicModels().map((m) => m.id), ["mock"]);
 });
 
 test("only OpenRouter: default falls back to a free OpenRouter model", () => {
@@ -37,14 +34,16 @@ test("a Groq key alone turns on Groq and offers Auto", async () => {
   assert.equal(ids[0], "auto"); // two free models to choose between
 });
 
-test("Gemini + Groq: Auto routes quick steps to Groq and builds to Gemini Flash", async () => {
+test("Groq does every step, with the other Groq models as fallbacks", async () => {
   const { routeFor, defaultChoice } = await import("../lib/config.js");
-  process.env.GEMINI_API_KEY = "test";
   process.env.GROQ_API_KEY = "test";
   assert.equal(defaultChoice(), "auto");
-  assert.equal(routeFor("plan")[0], "groq-gpt-oss-120b");
-  assert.equal(routeFor("section")[0], "groq-gpt-oss-120b");
-  assert.equal(routeFor("build")[0], "gemini-flash");
-  delete process.env.GROQ_API_KEY;
-  assert.equal(routeFor("plan")[0], "gemini-flash-lite");
+  assert.equal(defaultModelId(), "groq-gpt-oss-120b");
+  for (const mode of ["chat", "plan", "section", "page", "edit-plan", "edit-page", "build"]) {
+    assert.equal(routeFor(mode)[0], "groq-gpt-oss-120b", mode);
+    assert.ok(routeFor(mode).every((id) => id.startsWith("groq-")), mode);
+  }
+  const ids = publicModels().map((m) => m.id);
+  assert.ok(ids.includes("groq-llama-70b") && ids.includes("groq-qwen"));
+  assert.ok(!ids.some((id) => id.startsWith("gemini")));
 });

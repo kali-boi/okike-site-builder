@@ -119,8 +119,8 @@ function say(text, kind) {
 function talkSoFar(list) {
   return list
     .filter((m) => !m.kind || m.kind === "plan")
-    .slice(-12)
-    .map((m) => ({ role: m.role === "user" ? "user" : "assistant", text: String(m.text).slice(0, 1500) }));
+    .slice(-20)
+    .map((m) => ({ role: m.role === "user" ? "user" : "assistant", text: String(m.text).slice(0, 1200) }));
 }
 
 function greeting() {
@@ -443,58 +443,106 @@ async function loadModels() {
 }
 
 // ---------- talking to the AI ----------
-async function callAI(body, { label = "Thinking…", progress, kind = null } = {}) {
+// Several requests can share one piece of work (a build writes one page per request),
+// so Stop and the busy screen cover all of them.
+async function session(kind, label, fn) {
   running = new AbortController();
   busyKind = kind;
   pending = label;
   setStatus(label);
   render();
-  let reply = "";
-  let remaining;
   try {
-    const res = await fetch("api/generate", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...body, model: $("model").value || undefined }),
-      signal: running.signal,
-    });
-    if (!res.ok) {
-      const data = await res.json().catch(() => ({}));
-      throw new Error(data.error || `Something went wrong (${res.status}).`);
-    }
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder();
-    let buf = "";
-    let failed = null;
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buf += decoder.decode(value, { stream: true });
-      let i;
-      while ((i = buf.indexOf("\n\n")) !== -1) {
-        const line = buf.slice(0, i);
-        buf = buf.slice(i + 2);
-        if (!line.startsWith("data: ")) continue;
-        const ev = JSON.parse(line.slice(6));
-        if (ev.type === "delta") {
-          reply += ev.text;
-          if (progress) setPending(progress(reply));
-        } else if (ev.type === "retry") {
-          setPending("That model was busy, trying another free one…");
-        } else if (ev.type === "error") {
-          failed = ev.message;
-        } else if (ev.type === "done") {
-          remaining = ev.remaining;
-        }
-      }
-    }
-    if (failed) throw new Error(failed);
-    return { reply, remaining };
+    return await fn();
   } finally {
     running = null;
     busyKind = null;
     pending = "";
   }
+}
+
+const BUSY = /free limit|rate limit|busy|high demand|429|try again shortly|no model could answer/i;
+function pause(ms) {
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(resolve, ms);
+    running?.signal.addEventListener("abort", () => {
+      clearTimeout(t);
+      reject(new DOMException("Stopped", "AbortError"));
+    }, { once: true });
+  });
+}
+
+async function callAI(body, { label = "Thinking…", progress, kind = null } = {}) {
+  const own = !running;
+  if (own) {
+    running = new AbortController();
+    busyKind = kind;
+  }
+  pending = label;
+  setStatus(label);
+  render();
+  setPending(label);
+  try {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await askOnce(body, progress);
+      } catch (e) {
+        // The free models allow only so much a minute. Wait once, then try again.
+        if (e.name === "AbortError" || attempt > 0 || !BUSY.test(e.message)) throw e;
+        setPending("The free models are busy for a moment. Trying again in 20 seconds…");
+        await pause(20000);
+        setPending(label);
+      }
+    }
+  } finally {
+    if (own) {
+      running = null;
+      busyKind = null;
+      pending = "";
+    }
+  }
+}
+
+async function askOnce(body, progress) {
+  let reply = "";
+  let remaining;
+  const res = await fetch("api/generate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ...body, model: $("model").value || undefined }),
+    signal: running.signal,
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.error || `Something went wrong (${res.status}).`);
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = "";
+  let failed = null;
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buf += decoder.decode(value, { stream: true });
+    let i;
+    while ((i = buf.indexOf("\n\n")) !== -1) {
+      const line = buf.slice(0, i);
+      buf = buf.slice(i + 2);
+      if (!line.startsWith("data: ")) continue;
+      const ev = JSON.parse(line.slice(6));
+      if (ev.type === "delta") {
+        reply += ev.text;
+        if (progress) setPending(progress(reply));
+      } else if (ev.type === "retry") {
+        setPending("That model was busy, trying another free one…");
+      } else if (ev.type === "error") {
+        failed = ev.message;
+      } else if (ev.type === "done") {
+        remaining = ev.remaining;
+      }
+    }
+  }
+  if (failed) throw new Error(failed);
+  return { reply, remaining };
 }
 function setPending(text) {
   pending = text;
@@ -568,22 +616,51 @@ function readPlanForm() {
   });
 }
 
-// Plan -> site.
+// Plan -> site, one page per request so each fits the free models' limits.
+// Finished pages are kept, so if one fails, building again only writes the rest.
 async function buildFromPlan() {
   if (!draft.plan) return;
   const plan = readPlanForm();
-  const n = plan.pages.reduce((a, p) => a + p.sections.length, 0);
+  const total = plan.pages.length;
+  const key = JSON.stringify([plan.name, plan.pages, plan.contact, plan.tone]);
+  if (draft.built?.key !== key) draft.built = { key, pages: {}, tagline: "", description: "" };
+  const built = draft.built;
+  const photos = photoCount(draft.assets);
   setPanel("chat");
-  const { reply, remaining } = await callAI(
-    { mode: "build", prompt: draft.prompt, plan, photos: photoCount(draft.assets) },
-    { label: `Building ${plan.pages.length} page${plan.pages.length > 1 ? "s" : ""}…`, kind: "build", progress: (text) => `Writing ${Math.min(countSections(text), n)} of about ${n} sections…` },
-  );
-  const raw = jsonFrom(reply);
+  let remaining;
+  try {
+    await session("build", `Writing ${total} page${total > 1 ? "s" : ""}…`, async () => {
+      for (const [i, pg] of plan.pages.entries()) {
+        if (built.pages[pg.file]) continue;
+        const name = `page ${i + 1} of ${total}: ${pg.title}`;
+        const r = await callAI(
+          { mode: "page", prompt: draft.prompt, plan, page: pg, spread: i, photos },
+          { label: total > 1 ? `Writing ${name}…` : `Writing your ${pg.title} page…`, progress: (text) => `Writing ${total > 1 ? name : pg.title} (${Math.min(countSections(text), pg.sections.length)} of ${pg.sections.length} sections)…` },
+        );
+        const raw = jsonFrom(r.reply);
+        const sections = Array.isArray(raw.sections) ? raw.sections : raw.page?.sections;
+        if (!Array.isArray(sections) || !sections.length) throw new Error(`The ${pg.title} page came back incomplete.`);
+        built.pages[pg.file] = { title: pg.title, file: pg.file, sections };
+        if (pg.file === "index.html" || i === 0) {
+          built.tagline = String(raw.tagline || built.tagline || "");
+          built.description = String(raw.description || built.description || "");
+        }
+        remaining = r.remaining;
+        save();
+      }
+    });
+  } catch (e) {
+    const done = Object.keys(built.pages).length;
+    if (e.name !== "AbortError" && done) e.message = `${e.message} I've kept the ${done} page${done > 1 ? "s" : ""} already written, so saying "build" again only writes the rest.`;
+    throw e;
+  }
   current = { id: crypto.randomUUID(), name: plan.name, prompt: draft.prompt, plan, site: null, files: {}, assets: draft.assets, chat: draft.chat, history: [], updatedAt: 0 };
   state.sites.push(current);
   page = "index.html";
-  // Keep what the owner set in the plan, even if the AI drifted.
-  applySite({ ...raw, name: raw.name || plan.name, preset: plan.preset, colors: plan.colors, contact: { ...(raw.contact || {}), ...plan.contact } }, { record: false });
+  applySite(
+    { name: plan.name, tagline: built.tagline, description: built.description || plan.summary, preset: plan.preset, colors: plan.colors, contact: plan.contact, pages: plan.pages.map((p) => built.pages[p.file]) },
+    { record: false },
+  );
   draft = { prompt: "", plan: null, chat: [], assets: {} };
   const c = current.checks;
   say(
@@ -591,17 +668,88 @@ async function buildFromPlan() {
     "note",
   );
   say("Your site is ready. Tell me anything you'd like changed, or press Select and click a part of the page.");
-  setStatus(left(remaining).trim());
+  setStatus(left(remaining, "page builds").trim());
 }
 
-// Whole-site change.
+// Whole-site change, in small parts: first decide which pages change, then redo only those.
+const fileName = (title, taken) => {
+  const base = String(title || "page").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 30) || "page";
+  let f = `${base}.html`;
+  for (let n = 2; taken.includes(f); n++) f = `${base}-${n}.html`;
+  return f;
+};
+const shortSite = (site) => ({ name: site.name, tagline: site.tagline, contact: site.contact, pages: site.pages.map((p) => ({ title: p.title, file: p.file, sections: [] })) });
+
 async function changeSite(instruction) {
-  const { reply, remaining } = await callAI({ mode: "edit-site", prompt: instruction, site: current.site, photos: photoCount(assetsFor(current)) }, { label: "Updating your site…", kind: "change" });
-  const raw = jsonFrom(reply);
-  if (!Array.isArray(raw.pages)) throw new Error("The AI didn't send the whole site back. Please try again.");
-  applySite(raw);
-  say("Done. Press Undo if you liked it better before.", "note");
-  setStatus(left(remaining).trim());
+  const site = structuredClone(current.site);
+  const photos = photoCount(assetsFor(current));
+  const hex = (v) => (/^#[0-9a-f]{6}$/i.test(String(v || "")) ? v : null);
+  const did = [];
+  let remaining;
+  await session("change", "Working out what to change…", async () => {
+    const r = await callAI({ mode: "edit-plan", prompt: instruction, site, photos }, { label: "Working out what to change…" });
+    remaining = r.remaining;
+    const p = jsonFrom(r.reply);
+    if (typeof p.name === "string" && p.name.trim() && p.name.trim() !== site.name) {
+      site.name = p.name.trim().slice(0, 60);
+      did.push("the name");
+    }
+    if (PRESET_IDS.includes(p.preset) && p.preset !== site.preset) {
+      site.preset = p.preset;
+      site.colors = { brand: PRESETS[p.preset].brand, accent: PRESETS[p.preset].accent };
+      did.push("the look");
+    }
+    const brand = hex(p.colors?.brand), accent = hex(p.colors?.accent);
+    if (brand || accent) {
+      site.colors = { ...site.colors, ...(brand ? { brand } : {}), ...(accent ? { accent } : {}) };
+      if (!did.includes("the look")) did.push("the colours");
+    }
+    for (const [k, v] of Object.entries(p.contact || {})) if (typeof v === "string" && v.trim()) site.contact = { ...site.contact, [k]: v.trim() };
+    let changes = (Array.isArray(p.changes) ? p.changes : []).filter((c) => c && ["edit", "add", "remove"].includes(c.action)).slice(0, 6);
+    if (!changes.length && !did.length) changes = [{ action: "edit", file: page, note: instruction }];
+    for (const [i, ch] of changes.entries()) {
+      if (ch.action === "remove") {
+        const at = site.pages.findIndex((x) => x.file === ch.file && x.file !== "index.html");
+        if (at > 0) did.push(`removed the ${site.pages.splice(at, 1)[0].title} page`);
+        continue;
+      }
+      if (ch.action === "add") {
+        const title = String(ch.title || "New page").slice(0, 40);
+        const file = fileName(String(ch.file || title).replace(/\.html$/, ""), site.pages.map((x) => x.file));
+        let sections = (Array.isArray(ch.sections) ? ch.sections : []).map(String).filter((t) => SECTION_TYPES.includes(t));
+        if (!sections.length) sections = ["text", "cta"];
+        const spec = { title, file, sections };
+        const plan = { name: site.name, type: site.tagline, summary: site.description, contact: site.contact, pages: [...site.pages, spec].map((x) => ({ title: x.title, file: x.file })) };
+        const w = await callAI(
+          { mode: "page", prompt: `${instruction}${ch.note ? `\n${ch.note}` : ""}`, plan, page: { ...spec, note: String(ch.note || "").slice(0, 500) }, spread: i, photos },
+          { label: `Writing the new ${title} page…`, progress: (text) => `Writing the ${title} page (${Math.min(countSections(text), sections.length)} of ${sections.length} sections)…` },
+        );
+        const raw = jsonFrom(w.reply);
+        const secs = Array.isArray(raw.sections) ? raw.sections : raw.page?.sections;
+        if (!Array.isArray(secs) || !secs.length) throw new Error(`The new ${title} page came back incomplete. Please try again.`);
+        site.pages.push({ title, file, sections: secs });
+        did.push(`added a ${title} page`);
+        continue;
+      }
+      const target = site.pages.find((x) => x.file === ch.file) || site.pages.find((x) => x.file === page) || site.pages[0];
+      const e = await callAI(
+        { mode: "edit-page", prompt: String(ch.note || instruction).slice(0, 2000), site: shortSite(site), page: target, spread: i, photos },
+        { label: `Updating the ${target.title} page…`, progress: (text) => `Updating the ${target.title} page (${countSections(text)} sections written)…` },
+      );
+      const raw = jsonFrom(e.reply);
+      const secs = Array.isArray(raw.sections) ? raw.sections : raw.page?.sections;
+      if (!Array.isArray(secs) || !secs.length) throw new Error(`The ${target.title} page came back incomplete. Please try again.`);
+      target.sections = secs;
+      if (typeof raw.title === "string" && raw.title.trim()) target.title = raw.title.trim().slice(0, 40);
+      did.push(`updated the ${target.title} page`);
+      remaining = e.remaining;
+    }
+  });
+  applySite(site);
+  const acts = did.map((d) => (d.startsWith("the ") ? `changed ${d}` : d));
+  const list = acts.length > 1 ? `${acts.slice(0, -1).join(", ")} and ${acts.at(-1)}` : acts[0] || "made the change";
+  say(`Done: I ${list}. Press Undo if you liked it better before.`, "note");
+  setStatus(left(remaining, "page builds").trim());
 }
 
 // One section.
@@ -698,7 +846,8 @@ async function send(text) {
     if (st === "site" && editMode && selected != null) return changeSection(text);
 
     const { reply } = await callAI({ mode: "chat", prompt: text, history, stage: st, plan: st === "plan" ? readPlanForm() : undefined, site: isKit() ? current.site : undefined, photos: photosNow() });
-    const data = jsonFrom(reply);
+    // If the model answered in plain words instead of JSON, treat it as a chat reply.
+    const data = extractJson(reply) || { reply: reply.replace(/```\w*/g, "").trim().slice(0, 1200), action: "none" };
     const action = String(data.action || "none");
     const words = String(data.reply || "").trim();
     const brief = String(data.brief || "").trim();

@@ -20,40 +20,20 @@
 
 export const MODELS = [
   {
-    id: "gemini-flash",
-    label: "Gemini Flash (free)",
-    provider: "gemini",
-    model: "gemini-3.8-flash",
-    tier: "free",
-    credits: 0,
-    keyEnv: "GEMINI_API_KEY",
-    enabled: true,
-    fallbacks: ["gemini-flash-lite", "groq-gpt-oss-120b", "openrouter-free"],
-  },
-  {
-    id: "gemini-flash-lite",
-    label: "Gemini Flash Lite (free, faster)",
-    provider: "gemini",
-    model: "gemini-3.5-flash-lite",
-    tier: "free",
-    credits: 0,
-    keyEnv: "GEMINI_API_KEY",
-    enabled: true,
-    fallbacks: ["groq-gpt-oss-120b", "openrouter-free"],
-  },
-  {
-    // Free on Groq (no card): about 1,000 requests a day, very fast, but only 8,000
-    // tokens a minute, so it suits plans and single-section edits best.
+    // Groq's free plan (no card) allows each model about 1,000 requests and 200,000 tokens a day,
+    // and 8,000 tokens a minute counting the question and the reply together. Every request is
+    // kept under that (see `tpm`), and builds are split into one request per page.
     id: "groq-gpt-oss-120b",
-    label: "GPT-OSS 120B on Groq (free, very fast)",
+    label: "GPT-OSS 120B on Groq (free, best)",
     provider: "groq",
     model: "openai/gpt-oss-120b",
     tier: "free",
     credits: 0,
     keyEnv: "GROQ_API_KEY",
     enabled: true,
+    tpm: 8000,
     maxOutput: 5000,
-    fallbacks: ["groq-gpt-oss-20b", "gemini-flash-lite"],
+    fallbacks: ["groq-gpt-oss-20b", "groq-llama-70b", "groq-qwen"],
   },
   {
     id: "groq-gpt-oss-20b",
@@ -64,8 +44,37 @@ export const MODELS = [
     credits: 0,
     keyEnv: "GROQ_API_KEY",
     enabled: true,
+    tpm: 8000,
     maxOutput: 5000,
-    fallbacks: ["gemini-flash-lite"],
+    fallbacks: ["groq-gpt-oss-120b", "groq-llama-70b", "groq-qwen"],
+  },
+  {
+    // Groq doesn't publish this model's free per-minute limit, so requests stay smaller.
+    id: "groq-llama-70b",
+    label: "Llama 3.3 70B on Groq (free)",
+    provider: "groq",
+    model: "llama-3.3-70b-versatile",
+    tier: "free",
+    credits: 0,
+    keyEnv: "GROQ_API_KEY",
+    enabled: true,
+    tpm: 6000,
+    maxOutput: 4000,
+    fallbacks: ["groq-gpt-oss-120b", "groq-gpt-oss-20b", "groq-qwen"],
+  },
+  {
+    // A preview model on Groq: may be withdrawn at short notice, so it's the last fallback.
+    id: "groq-qwen",
+    label: "Qwen 3.8 27B on Groq (free, preview)",
+    provider: "groq",
+    model: "qwen/qwen3.8-27b",
+    tier: "free",
+    credits: 0,
+    keyEnv: "GROQ_API_KEY",
+    enabled: true,
+    tpm: 8000,
+    maxOutput: 5000,
+    fallbacks: [],
   },
   {
     id: "qwen-coder-free",
@@ -76,7 +85,7 @@ export const MODELS = [
     credits: 0,
     keyEnv: "OPENROUTER_API_KEY",
     enabled: true,
-    fallbacks: ["openrouter-free", "gemini-flash"],
+    fallbacks: ["openrouter-free"],
   },
   {
     id: "openrouter-free",
@@ -117,18 +126,23 @@ export const MODELS = [
 ];
 
 // Model picked when the browser doesn't ask for one (and isn't using Auto).
-export const DEFAULT_MODEL = "gemini-flash";
+export const DEFAULT_MODEL = "groq-gpt-oss-120b";
 
 // Auto: which models to try for each step, best first. Unusable ones (no key) are skipped,
-// and each model's own fallbacks are tried after it.
-// Gemini Flash writes the best pages but its free plan allows only about 20 requests a day,
-// so it's saved for whole-site builds; quick steps go to Groq (about 1,000 a day).
+// and each model's own fallbacks are tried after it. Gemini was removed: its free plan
+// allows only about 20 requests a day and was often overloaded.
+// Each Groq model has its own per-minute allowance, so the pages of one build are spread
+// across them (see `spread` in lib/handler.js).
+const GROQ = ["groq-gpt-oss-120b", "groq-gpt-oss-20b", "groq-llama-70b", "groq-qwen", "openrouter-free"];
 export const ROUTES = {
-  chat: ["groq-gpt-oss-120b", "groq-gpt-oss-20b", "gemini-flash-lite", "gemini-flash", "openrouter-free"],
-  plan: ["groq-gpt-oss-120b", "gemini-flash-lite", "gemini-flash", "openrouter-free"],
-  section: ["groq-gpt-oss-120b", "gemini-flash-lite", "gemini-flash", "openrouter-free"],
-  build: ["gemini-flash", "gemini-flash-lite", "groq-gpt-oss-120b", "qwen-coder-free"],
-  "edit-site": ["gemini-flash", "gemini-flash-lite", "groq-gpt-oss-120b", "qwen-coder-free"],
-  create: ["gemini-flash", "gemini-flash-lite", "qwen-coder-free", "groq-gpt-oss-120b"],
-  edit: ["gemini-flash", "gemini-flash-lite", "qwen-coder-free", "groq-gpt-oss-120b"],
+  chat: GROQ,
+  plan: GROQ,
+  section: GROQ,
+  page: GROQ,
+  "edit-plan": GROQ,
+  "edit-page": GROQ,
+  build: GROQ,
+  "edit-site": GROQ,
+  create: GROQ,
+  edit: GROQ,
 };
