@@ -57,6 +57,7 @@
               <button id="section-up" class="ghost small" title="Move up">↑</button>
               <button id="section-down" class="ghost small" title="Move down">↓</button>
               <button id="section-remove" class="ghost small danger-text">Remove</button>
+              <select id="section-layout" aria-label="Layout of this section" title="Layout" hidden></select>
               <select id="section-add-type" aria-label="Section to add"></select>
               <button id="section-add" class="ghost small">Add below</button>
             </div>
@@ -124,6 +125,7 @@
             <label>Address<input id="st-address" type="text"></label>
           </div>
           <label>Opening hours<input id="st-hours" type="text" placeholder="Mon to Sat, 9am to 7pm"></label>
+          <div class="row-gap shuffle-row"><button id="shuffle-layouts" class="ghost small" type="button">Shuffle layouts</button><span class="hint">Gives each section a different layout. Undo brings the old one back.</span></div>
           <div class="uploads">
             <div>
               <span class="label">Logo</span>

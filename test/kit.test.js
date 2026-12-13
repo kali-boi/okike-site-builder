@@ -1,7 +1,7 @@
 // The design kit, the clean-up of AI JSON, and the auto-check.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { renderSite, PRESET_IDS, SECTION_TYPES, safeLink, contrast, catalogueText } from "../public/shared/kit.js";
+import { renderSite, PRESET_IDS, SECTION_TYPES, LAYOUTS, layoutFor, safeLink, contrast, catalogueText } from "../public/shared/kit.js";
 import { extractJson, normalizeSite, normalizePlan, textToPages, pagesToText } from "../public/shared/site.js";
 import { autoFixSite, fixPhotoRefs, usePhotos } from "../public/shared/check.js";
 import { buildPreview } from "../public/shared/preview.js";
@@ -149,4 +149,27 @@ test("download zip carries uploaded photos as real image bytes", async () => {
   assert.ok(text.includes("images/logo.png"));
   const at = [...zip].findIndex((b, i) => b === 0x89 && zip[i + 1] === 0x50 && zip[i + 2] === 0x4e && zip[i + 3] === 0x47);
   assert.ok(at > 0, "PNG bytes are stored unchanged");
+});
+
+test("every layout of every section renders, and a chosen layout survives clean-up", () => {
+  for (const [type, layouts] of Object.entries(LAYOUTS)) {
+    for (const layout of layouts) {
+      const sec = { ...sample(type), layout };
+      const site = normalizeSite({ name: "L", preset: "night", contact: { whatsapp: "1", address: "12 Allen Avenue, Ikeja" }, pages: [{ title: "Home", file: "index.html", sections: [sec] }] });
+      assert.equal(site.pages[0].sections[0].layout, layout);
+      const html = renderSite(site)["index.html"];
+      assert.match(html, new RegExp(`class="s s-${type} l-${layout} `), `${type} ${layout}`);
+      assert.ok(!/undefined|\[object Object\]/.test(html), `${type} ${layout} printed junk`);
+    }
+  }
+  const bad = normalizeSite({ name: "L", pages: [{ title: "Home", file: "index.html", sections: [{ type: "faq", layout: "<script>" }] }] });
+  assert.equal(bad.pages[0].sections[0].layout, undefined);
+});
+
+test("different sites get different layouts, and the same site keeps its own", () => {
+  const pick = (name) => ["features", "services", "testimonials", "gallery", "cta"].map((type) => layoutFor({ type }, { name, preset: "modern" })).join(",");
+  const names = ["Mama Put", "Glow Hair Studio", "Ikot Tech Hub", "Ada's Bakery", "Lagos Law Chambers", "Kano Cars"];
+  assert.ok(new Set(names.map(pick)).size >= 4, "layouts should vary between sites");
+  assert.equal(pick("Mama Put"), pick("Mama Put"));
+  assert.match(catalogueText(), /layout/);
 });

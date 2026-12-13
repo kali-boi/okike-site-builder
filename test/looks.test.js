@@ -38,7 +38,7 @@ test("nine looks and the new sections are in the kit and the AI's list", () => {
 test("new sections render, with kicker, WhatsApp order button and a safe video embed", () => {
   const html = renderSite(site)["index.html"];
   assert.match(html, /class="kicker">Lagos kitchen/);
-  assert.match(html, /showcase-row flip/);
+  assert.match(html, /showcase-row flip|l-cards/);
   assert.match(html, /Party pack[\s\S]*₦15,000[\s\S]*wa\.me\/2348012345678/);
   assert.match(html, /class="big-line">Cooked fresh/);
   assert.match(html, /youtube-nocookie\.com\/embed\/dQw4w9WgXcQ/);

@@ -1,7 +1,7 @@
 import { parseReply, mergeFiles } from "./shared/parse.js";
 import { buildPreview, resolvePage } from "./shared/preview.js";
 import { makeZip, dataUrlToBytes } from "./shared/zip.js";
-import { PRESETS, PRESET_IDS, SECTIONS, SECTION_TYPES, renderSite } from "./shared/kit.js";
+import { PRESETS, PRESET_IDS, SECTIONS, SECTION_TYPES, LAYOUTS, layoutFor, renderSite } from "./shared/kit.js";
 import { extractJson, normalizePlan, normalizeSite, normalizeSection, pagesToText, textToPages, partialSections } from "./shared/site.js";
 import { autoFixSite, checkFiles, fixPhotoRefs, usePhotos } from "./shared/check.js";
 import { photoQueries, applyPhotos } from "./shared/photos.js";
@@ -389,6 +389,15 @@ function renderSectionBox() {
   $("section-down").disabled = selected === pg.sections.length - 1 || Boolean(running);
   $("section-remove").disabled = pg.sections.length <= 1 || Boolean(running);
   $("section-add").disabled = Boolean(running);
+  const options = LAYOUTS[sec.type] || [];
+  const box = $("section-layout");
+  box.hidden = options.length < 2;
+  if (options.length > 1) {
+    const nth = pg.sections.slice(0, selected).filter((x) => x.type === sec.type).length;
+    const now = layoutFor(sec, current.site, nth);
+    box.innerHTML = options.map((o) => `<option value="${o}"${o === now ? " selected" : ""}>Layout: ${o}</option>`).join("");
+    box.disabled = Boolean(running);
+  }
 }
 
 function renderStyleBox() {
@@ -845,6 +854,8 @@ async function changeSection(instruction) {
   const { reply, remaining } = await callAI({ mode: "section", prompt: instruction, site: current.site, section: pg.sections[index], photos: photoCount(assetsFor(current)) }, { label: `Redoing the ${label} section…`, kind: "change" });
   const raw = jsonFrom(reply);
   const section = normalizeSection(raw.section || raw);
+  const before = pg.sections[index];
+  if (!section.layout && before.layout && before.type === section.type) section.layout = before.layout;
   const site = structuredClone(current.site);
   site.pages.find((p) => p.file === file).sections[index] = section;
   applySite(site);
@@ -971,6 +982,13 @@ function editSections(fn, label) {
   fn(pg.sections);
   applySite(site, { label });
 }
+$("section-layout").onchange = () => {
+  const i = selected;
+  const layout = $("section-layout").value;
+  editSections((s) => { s[i] = { ...s[i], layout }; }, `Layout changed to ${layout}.`);
+  selected = i;
+  render();
+};
 $("section-up").onclick = () => {
   const i = selected;
   editSections((s) => s.splice(i - 1, 0, ...s.splice(i, 1)), "Moved up.");
@@ -1036,6 +1054,19 @@ $("st-name").onchange = () => updateSite((s) => (s.name = $("st-name").value.tri
 $("st-preset").onchange = () => updateSite((s) => {
   s.preset = $("st-preset").value;
   s.colors = { brand: PRESETS[s.preset].brand, accent: PRESETS[s.preset].accent };
+});
+$("shuffle-layouts").onclick = () => updateSite((s) => {
+  for (const pg of s.pages) {
+    const seen = {};
+    pg.sections = pg.sections.map((sec) => {
+      const options = LAYOUTS[sec.type] || [];
+      const nth = (seen[sec.type] = (seen[sec.type] ?? -1) + 1);
+      if (options.length < 2) return sec;
+      const now = layoutFor(sec, s, nth);
+      const others = options.filter((o) => o !== now && !(sec.type === "cta" && o === "split" && !sec.image));
+      return others.length ? { ...sec, layout: others[Math.floor(Math.random() * others.length)] } : sec;
+    });
+  }
 });
 for (const k of ["brand", "accent"]) $(`st-${k}`).onchange = () => updateSite((s) => (s.colors = { ...s.colors, [k]: $(`st-${k}`).value }));
 for (const k of ["phone", "whatsapp", "email", "address", "hours"]) {

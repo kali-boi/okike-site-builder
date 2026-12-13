@@ -302,3 +302,6 @@ button.wide { width: 100%; justify-content: center; border-color: var(--line-str
   .plan-actions button { flex: 1; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+.shuffle-row { display: flex; align-items: center; gap: 10px; margin: 6px 0 14px; flex-wrap: wrap; }
+.shuffle-row .hint { margin: 0; }
