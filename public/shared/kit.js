@@ -160,6 +160,8 @@ function pageFor(site, word) {
   return p ? (p.file === "index.html" && word === "contact" ? "#contact" : p.file) : null;
 }
 
+const UNSPLASH = /^https:\/\/images\.unsplash\.com\/([\w.-]+)(?:\?ixid=([\w-]+))?(?:#by=([^|#\s"'<>]*)\|([\w-]+))?$/;
+
 // Image value: "photo:2" (uploaded), "https://..." or a topic word (free stock photo).
 export function imageSrc(value, w = 1200, h = 800) {
   const v = String(value || "").trim();
@@ -167,6 +169,9 @@ export function imageSrc(value, w = 1200, h = 800) {
   if (m) return `images/photo-${m[1]}.jpg`;
   // Pexels photos are stored without size, and sized here for each place they're used.
   if (/^https:\/\/images\.pexels\.com\/photos\/\d+\/[\w.-]+\.(jpe?g|png)$/i.test(v)) return `${v}?auto=compress&cs=tinysrgb&w=${w}&h=${h}&fit=crop`;
+  // Unsplash photos keep their ixid and are sized by Unsplash; the "#by=" part is only for the credit line.
+  const u = v.match(UNSPLASH);
+  if (u) return `https://images.unsplash.com/${u[1]}?${u[2] ? `ixid=${u[2]}&` : ""}w=${w}&h=${h}&fit=crop&auto=format&q=75`;
   if (/^https:\/\/[^\s"'<>]+$/i.test(v)) return v;
   const seed = v.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "business";
   return `https://picsum.photos/seed/${seed}/${w}/${h}`;
@@ -659,7 +664,7 @@ ${(() => {
         </div>
         ${site.pages.length > 1 ? `<nav class="footer-nav">${site.pages.map((p) => `<a href="${esc(p.file)}">${esc(p.title)}</a>`).join("")}</nav>` : ""}
       </div>
-      <p class="copyright">&copy; ${new Date().getFullYear()} ${esc(site.name)}. All rights reserved.${usesPexels(site) ? ` Photos from <a href="https://www.pexels.com" target="_blank" rel="noopener">Pexels</a>.` : ""}</p>
+      <p class="copyright">&copy; ${new Date().getFullYear()} ${esc(site.name)}. All rights reserved.${usesPexels(site) ? ` Photos from <a href="https://www.pexels.com" target="_blank" rel="noopener">Pexels</a>.` : ""}${unsplashCredit(site)}</p>
     </div>
   </footer>
   ${wa ? `<a class="wa-float" href="${esc(wa)}" target="_blank" rel="noopener" aria-label="Chat on WhatsApp">WhatsApp</a>` : ""}
@@ -667,6 +672,29 @@ ${(() => {
 </body>
 </html>
 `;
+}
+
+// "Photos by Ada Obi and Tunde Lee on Unsplash", each name linking to the photographer.
+function unsplashCredit(site) {
+  const people = new Map();
+  const walk = (v) => {
+    if (typeof v === "string") {
+      const m = v.match(UNSPLASH);
+      if (m && m[4]) {
+        let name = m[4];
+        try {
+          name = decodeURIComponent(m[3] || m[4]);
+        } catch {}
+        people.set(m[4], name);
+      }
+    } else if (v && typeof v === "object") for (const x of Object.values(v)) walk(x);
+  };
+  walk(site.pages);
+  if (!people.size) return "";
+  const utm = "utm_source=okike_studio&amp;utm_medium=referral";
+  const names = [...people].map(([handle, name]) => `<a href="https://unsplash.com/@${esc(handle)}?${utm}" target="_blank" rel="noopener">${esc(name)}</a>`);
+  const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+  return ` Photos by ${list} on <a href="https://unsplash.com/?${utm}" target="_blank" rel="noopener">Unsplash</a>.`;
 }
 
 function usesPexels(site) {

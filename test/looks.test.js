@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { PRESET_IDS, SECTION_TYPES, renderSite, imageSrc, youtubeEmbed, catalogueText } from "../public/shared/kit.js";
 import { normalizeSite } from "../public/shared/site.js";
 import { photoQueries, applyPhotos } from "../public/shared/photos.js";
-import { findPhotos, photosHandler, baseUrl, cleanQuery } from "../lib/photos.js";
+import { findPhotos, photosHandler, baseUrl, cleanQuery, unsplashUrl } from "../lib/photos.js";
 import { buildJsonMessages } from "../lib/prompt.js";
 
 const site = normalizeSite({
@@ -95,8 +95,45 @@ test("Pexels results are trimmed to plain photo addresses and cached", async () 
   delete process.env.PEXELS_API_KEY;
 });
 
+test("Unsplash comes first: photos keep their ixid, credit the photographer and are counted once", async () => {
+  process.env.UNSPLASH_ACCESS_KEY = "u-key";
+  process.env.PEXELS_API_KEY = "p-key";
+  const calls = [];
+  const fake = async (url, opts) => {
+    calls.push([url, opts.headers.Authorization]);
+    if (url.includes("/download")) return { ok: true, json: async () => ({}) };
+    assert.match(url, /^https:\/\/api\.unsplash\.com\/search\/photos\?query=church%20choir&per_page=8&orientation=landscape&content_filter=high$/);
+    return { ok: true, json: async () => ({ results: [
+      { urls: { raw: "https://images.unsplash.com/photo-111-aaa?ixid=M3w1&ixlib=rb-4.0.3" }, user: { name: "Ada Obi", username: "adaobi" }, links: { download_location: "https://api.unsplash.com/photos/abc/download?ixid=M3w1" } },
+      { urls: { raw: "https://evil.example/photo.jpg" }, user: { name: "X", username: "x" }, links: {} },
+      { urls: { raw: "https://images.unsplash.com/photo-222-bbb?ixid=M3w2" }, user: { name: "Tunde <b>Lee</b>", username: "tunde_lee" }, links: { download_location: "https://evil.example/track" } },
+    ] }) };
+  };
+  const found = await findPhotos([{ q: "church choir", n: 0 }, { q: "church choir", n: 1 }, { q: "church choir", n: 0 }], fake);
+  assert.equal(found["church choir#0"], "https://images.unsplash.com/photo-111-aaa?ixid=M3w1#by=Ada%20Obi|adaobi");
+  assert.equal(found["church choir#1"], "https://images.unsplash.com/photo-222-bbb?ixid=M3w2#by=Tunde%20bLeeb|tunde_lee");
+  const searches = calls.filter(([u]) => u.includes("/search/"));
+  const tracks = calls.filter(([u]) => u.includes("/download"));
+  assert.equal(searches.length, 1, "one search per phrase");
+  assert.deepEqual(tracks.map((c) => c[0]), ["https://api.unsplash.com/photos/abc/download?ixid=M3w1"], "only real Unsplash counters, once each");
+  assert.ok(calls.every(([, k]) => k === "Client-ID u-key"));
+  assert.equal(unsplashUrl("https://images.unsplash.com.evil.example/photo-1"), null);
+
+  const site = normalizeSite({ name: "Grace Chapel", pages: [{ title: "Home", sections: [
+    { type: "hero", heading: "Welcome", image: found["church choir#0"] },
+    { type: "gallery", heading: "Moments", images: [found["church choir#1"], found["church choir#0"]] },
+  ] }] });
+  const html = renderSite(site)["index.html"];
+  assert.match(html, /src="https:\/\/images\.unsplash\.com\/photo-111-aaa\?ixid=M3w1&amp;w=\d+&amp;h=\d+&amp;fit=crop&amp;auto=format&amp;q=75"/);
+  assert.ok(!/#by=/.test(html), "credit part never reaches an image address");
+  assert.match(html, /Photos by <a href="https:\/\/unsplash\.com\/@adaobi\?utm_source=okike_studio&amp;utm_medium=referral"[^>]*>Ada Obi<\/a> and <a href="https:\/\/unsplash\.com\/@tunde_lee[^"]*"[^>]*>Tunde bLeeb<\/a> on <a href="https:\/\/unsplash\.com\/\?utm_source=okike_studio/);
+  delete process.env.UNSPLASH_ACCESS_KEY;
+  delete process.env.PEXELS_API_KEY;
+});
+
 test("without a Pexels key the photo route says it's off and calls nobody", async () => {
   delete process.env.PEXELS_API_KEY;
+  delete process.env.UNSPLASH_ACCESS_KEY;
   let body, status;
   const res = { setHeader() {}, end(b) { body = JSON.parse(b); status = this.statusCode; } };
   await photosHandler({ method: "POST", headers: {}, body: { queries: [{ q: "cake" }] } }, res, async () => { throw new Error("should not fetch"); });

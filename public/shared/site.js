@@ -62,7 +62,7 @@ export function normalizeSection(raw) {
   if (s.kicker) out.kicker = str(s.kicker, 40);
   if (s.heading) out.heading = str(s.heading, 160);
   if (s.text) out.text = str(s.text, 3000);
-  if (s.image) out.image = str(s.image, 300);
+  if (s.image) out.image = str(s.image, 400);
   if (s.address) out.address = str(s.address, 200);
   if (s.url) out.url = str(s.url, 300);
   if (s.form !== undefined) out.form = Boolean(s.form);
@@ -84,13 +84,13 @@ export function normalizeSection(raw) {
       out.items = items([["title", 80], ["text", 400], ["icon", 20]]).map((i) => ({ ...i, icon: ICON_NAMES.includes(i.icon) ? i.icon : "check" }));
       break;
     case "services":
-      out.items = items([["title", 80], ["text", 400], ["price", 40], ["image", 300]]);
+      out.items = items([["title", 80], ["text", 400], ["price", 40], ["image", 400]]);
       break;
     case "testimonials":
       out.items = items([["quote", 500], ["name", 80], ["role", 80]]);
       break;
     case "team":
-      out.items = items([["name", 80], ["role", 80], ["bio", 400], ["image", 300]]);
+      out.items = items([["name", 80], ["role", 80], ["bio", 400], ["image", 400]]);
       break;
     case "stats":
       out.items = items([["value", 20], ["label", 80]]);
@@ -99,7 +99,7 @@ export function normalizeSection(raw) {
       out.items = items([["title", 80], ["text", 400]]);
       break;
     case "projects":
-      out.items = items([["title", 80], ["text", 400], ["image", 300], ["link", 300]]);
+      out.items = items([["title", 80], ["text", 400], ["image", 400], ["link", 300]]);
       break;
     case "schedule":
       out.items = items([["time", 40], ["title", 120], ["text", 400]]);
@@ -116,7 +116,7 @@ export function normalizeSection(raw) {
     case "showcase":
       out.items = arr(s.items, 6).map((i) => {
         const o = obj(i);
-        const r = { title: str(o.title, 100), text: str(o.text, 800), image: str(o.image, 300) };
+        const r = { title: str(o.title, 100), text: str(o.text, 800), image: str(o.image, 400) };
         const b = button(o.button);
         if (b) r.button = b;
         return r;
@@ -125,7 +125,7 @@ export function normalizeSection(raw) {
     case "products":
       out.items = arr(s.items, 24).map((i) => {
         const o = obj(i);
-        const r = { name: str(o.name, 80), description: str(o.description, 300), price: str(o.price, 40), image: str(o.image, 300) };
+        const r = { name: str(o.name, 80), description: str(o.description, 300), price: str(o.price, 40), image: str(o.image, 400) };
         const b = button(o.button);
         if (b) r.button = b;
         return r;
@@ -154,7 +154,7 @@ export function normalizeSection(raw) {
       break;
     case "gallery":
       out.images = arr(s.images, 16)
-        .map((g) => (typeof g === "string" ? { image: str(g, 300) } : { image: str(obj(g).image, 300), caption: str(obj(g).caption, 120) }))
+        .map((g) => (typeof g === "string" ? { image: str(g, 400) } : { image: str(obj(g).image, 400), caption: str(obj(g).caption, 120) }))
         .filter((g) => g.image);
       break;
   }

@@ -56,13 +56,17 @@ When paying users can cover the cost:
 
 ## Free stock photos (optional)
 
-Sites can use real photos from Pexels that match each business, for free.
+Sites can use real photos from Unsplash that match each business, for free.
 
-1. Sign in or sign up at https://www.pexels.com/api/ and request an API key (free).
-2. In Vercel, open the project, then Settings > Environment Variables, and add `PEXELS_API_KEY` with that key.
-3. Redeploy. New builds and changes then swap placeholder photos for matched ones, and the site footer credits Pexels.
+1. Sign in or sign up at https://unsplash.com, then open https://unsplash.com/oauth/applications and choose **New Application**.
+2. Read and accept the API terms yourself, give the app a name (for example "OKIKE Studio") and a one-line description, and create it.
+3. On the app's page, copy the **Access Key**. Never use or share the Secret key.
+4. In Vercel, open the okike-site-builder project, then Settings > Environment Variables, and add `UNSPLASH_ACCESS_KEY` with that key (Production).
+5. Redeploy. New builds and changes then swap placeholder photos for matched ones, and the site footer credits each photographer and Unsplash, as Unsplash requires.
 
-The free key allows about 200 searches an hour. The builder caches results, so that is plenty.
+A new Unsplash app allows 50 searches an hour. The builder caches results, so that is enough for testing. Before a public launch, ask Unsplash for production access (1,000 an hour) from the app's page.
+
+An existing `PEXELS_API_KEY` still works if Unsplash isn't set. Pexels has paused new keys.
 
 ## Accounts, saved sites and publishing (free)
 
