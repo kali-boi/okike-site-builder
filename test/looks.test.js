@@ -103,3 +103,19 @@ test("without a Pexels key the photo route says it's off and calls nobody", asyn
   assert.equal(status, 200);
   assert.deepEqual(body, { enabled: false, photos: {} });
 });
+
+test("watch it build: finished sections are read from a half-written page", async () => {
+  const { partialSections } = await import("../public/shared/site.js");
+  const { buildPreview } = await import("../public/shared/preview.js");
+  const half = '{"tagline":"x","sections":[{"type":"hero","heading":"Hi {there}","text":"a \\"quote\\" ]"},{"type":"about","heading":"Us"},{"type":"fa';
+  const secs = partialSections(half);
+  assert.equal(secs.length, 2);
+  assert.equal(secs[0].heading, "Hi {there}");
+  assert.equal(secs[1].type, "about");
+  assert.deepEqual(partialSections('{"reply":"no sections yet"'), []);
+  const files = renderSite(normalizeSite({ name: "A", pages: [{ title: "Home", sections: secs }] }));
+  const doc = buildPreview(files, "index.html", { follow: true });
+  assert.match(doc, /okike-new/);
+  assert.match(doc, /scrollIntoView/);
+  assert.doesNotMatch(buildPreview(files, "index.html"), /okike-new/);
+});

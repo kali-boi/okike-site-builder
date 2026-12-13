@@ -248,3 +248,40 @@ export function textToPages(text) {
 export function compactSite(site) {
   return JSON.stringify(site);
 }
+
+
+// While a page is still being written, pull out the sections that are already complete.
+// text is the AI's reply so far, like {"sections": [{...}, {...}, {"type": "fa
+export function partialSections(text) {
+  const t = String(text || "");
+  const key = t.search(/"sections"\s*:\s*\[/);
+  if (key === -1) return [];
+  let i = t.indexOf("[", key) + 1;
+  const out = [];
+  let depth = 0, start = -1, inStr = false, esc = false;
+  for (; i < t.length; i++) {
+    const c = t[i];
+    if (inStr) {
+      if (esc) esc = false;
+      else if (c === "\\") esc = true;
+      else if (c === '"') inStr = false;
+      continue;
+    }
+    if (c === '"') inStr = true;
+    else if (c === "{") {
+      if (depth === 0) start = i;
+      depth++;
+    } else if (c === "}") {
+      depth--;
+      if (depth === 0 && start !== -1) {
+        try {
+          out.push(JSON.parse(t.slice(start, i + 1)));
+        } catch {
+          // skip a broken one
+        }
+        start = -1;
+      }
+    } else if (c === "]" && depth === 0) break;
+  }
+  return out;
+}

@@ -2,7 +2,7 @@ import { parseReply, mergeFiles } from "./shared/parse.js";
 import { buildPreview, resolvePage } from "./shared/preview.js";
 import { makeZip, dataUrlToBytes } from "./shared/zip.js";
 import { PRESETS, PRESET_IDS, SECTIONS, SECTION_TYPES, renderSite } from "./shared/kit.js";
-import { extractJson, normalizePlan, normalizeSite, normalizeSection, pagesToText, textToPages } from "./shared/site.js";
+import { extractJson, normalizePlan, normalizeSite, normalizeSection, pagesToText, textToPages, partialSections } from "./shared/site.js";
 import { autoFixSite, checkFiles, fixPhotoRefs, usePhotos } from "./shared/check.js";
 import { photoQueries, applyPhotos } from "./shared/photos.js";
 
@@ -27,6 +27,7 @@ let current = state.sites.find((s) => s.id === state.currentId) || null;
 let page = "index.html";
 let running = null; // AbortController while the AI is working
 let busyKind = null; // "build" | "change" while the preview should show the busy screen
+let live = null; // { site, file, count } while a page is being written, so the preview fills in as it goes
 let pending = ""; // what the typing bubble says
 let editMode = false;
 let selected = null; // index of the selected section on the current page
@@ -287,16 +288,19 @@ function render() {
   }
 
   // preview
-  $("busy").hidden = !(busy && busyKind);
+  const showLive = Boolean(busy && live && live.count > 0);
+  $("busy").hidden = !(busy && busyKind) || showLive;
   $("busy-title").textContent = busyKind === "build" ? "Building your pages" : "Making your change";
   $("empty").hidden = hasSite();
   $("welcome").hidden = st !== "describe";
   $("plan-outline").hidden = st !== "plan";
   if (st === "plan") renderOutline();
-  $("browser").hidden = !hasSite();
+  $("browser").hidden = !hasSite() && !showLive;
   $("edit-banner").hidden = !(editMode && selected == null);
-  $("preview").hidden = !hasSite();
-  if (hasSite()) {
+  $("preview").hidden = !hasSite() && !showLive;
+  if (showLive) {
+    if (live.doc && $("preview").srcdoc !== live.doc) $("preview").srcdoc = live.doc;
+  } else if (hasSite()) {
     const doc = buildPreview(current.files, page, { assets: assetsFor(current), editMode, selected });
     if ($("preview").srcdoc !== doc) $("preview").srcdoc = doc;
   }
@@ -482,7 +486,31 @@ async function session(kind, label, fn) {
     running = null;
     busyKind = null;
     pending = "";
+    live = null;
   }
+}
+
+// Show the page in the preview as its sections arrive. base is the site so far; file is the page being written.
+function watchPage(base, file, pageSpec) {
+  return (text) => {
+    const secs = partialSections(text);
+    if (!secs.length || (live && live.file === file && live.count === secs.length)) return;
+    const site = structuredClone(base);
+    const at = site.pages.findIndex((p) => p.file === file);
+    const pg = { title: pageSpec.title, file, sections: secs };
+    if (at === -1) site.pages.push(pg);
+    else site.pages[at] = pg;
+    try {
+      const assets = draft.plan ? draft.assets || {} : assetsFor(current);
+      const norm = fixPhotoRefs(normalizeSite(site), photoCount(assets));
+      const files = renderSite(norm);
+      const name = norm.pages.find((p) => p.title === pageSpec.title)?.file || "index.html";
+      live = { file, count: secs.length, doc: buildPreview(files, files[name] ? name : "index.html", { assets, follow: true }) };
+      render();
+    } catch {
+      // A half-written section can fail to draw; the next one will try again.
+    }
+  };
 }
 
 const BUSY = /free limit|rate limit|busy|high demand|429|try again shortly|no model could answer/i;
@@ -658,9 +686,11 @@ async function buildFromPlan() {
       for (const [i, pg] of plan.pages.entries()) {
         if (built.pages[pg.file]) continue;
         const name = `page ${i + 1} of ${total}: ${pg.title}`;
+        const soFar = { name: plan.name, tagline: built.tagline, description: plan.summary, preset: plan.preset, colors: plan.colors, contact: plan.contact, pages: plan.pages.filter((p) => built.pages[p.file]).map((p) => built.pages[p.file]) };
+        const show = watchPage(soFar, pg.file, pg);
         const r = await callAI(
           { mode: "page", prompt: draft.prompt, plan, page: pg, spread: i, photos },
-          { label: total > 1 ? `Writing ${name}…` : `Writing your ${pg.title} page…`, progress: (text) => `Writing ${total > 1 ? name : pg.title} (${Math.min(countSections(text), pg.sections.length)} of ${pg.sections.length} sections)…` },
+          { label: total > 1 ? `Writing ${name}…` : `Writing your ${pg.title} page…`, progress: (text) => (show(text), `Writing ${total > 1 ? name : pg.title} (${Math.min(countSections(text), pg.sections.length)} of ${pg.sections.length} sections)…`) },
         );
         const raw = jsonFrom(r.reply);
         const sections = Array.isArray(raw.sections) ? raw.sections : raw.page?.sections;
@@ -747,7 +777,7 @@ async function changeSite(instruction) {
         const plan = { name: site.name, type: site.tagline, summary: site.description, contact: site.contact, pages: [...site.pages, spec].map((x) => ({ title: x.title, file: x.file })) };
         const w = await callAI(
           { mode: "page", prompt: `${instruction}${ch.note ? `\n${ch.note}` : ""}`, plan, page: { ...spec, note: String(ch.note || "").slice(0, 500) }, spread: i, photos },
-          { label: `Writing the new ${title} page…`, progress: (text) => `Writing the ${title} page (${Math.min(countSections(text), sections.length)} of ${sections.length} sections)…` },
+          { label: `Writing the new ${title} page…`, progress: ((show) => (text) => (show(text), `Writing the ${title} page (${Math.min(countSections(text), sections.length)} of ${sections.length} sections)…`))(watchPage(site, file, spec)) },
         );
         const raw = jsonFrom(w.reply);
         const secs = Array.isArray(raw.sections) ? raw.sections : raw.page?.sections;
@@ -759,7 +789,7 @@ async function changeSite(instruction) {
       const target = site.pages.find((x) => x.file === ch.file) || site.pages.find((x) => x.file === page) || site.pages[0];
       const e = await callAI(
         { mode: "edit-page", prompt: String(ch.note || instruction).slice(0, 2000), site: shortSite(site), page: target, spread: i, photos },
-        { label: `Updating the ${target.title} page…`, progress: (text) => `Updating the ${target.title} page (${countSections(text)} sections written)…` },
+        { label: `Updating the ${target.title} page…`, progress: ((show) => (text) => (show(text), `Updating the ${target.title} page (${countSections(text)} sections written)…`))(watchPage(site, target.file, target)) },
       );
       const raw = jsonFrom(e.reply);
       const secs = Array.isArray(raw.sections) ? raw.sections : raw.page?.sections;

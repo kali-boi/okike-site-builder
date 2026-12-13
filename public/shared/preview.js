@@ -50,7 +50,10 @@ export function buildPreview(files, page, opts = {}) {
   if (Object.keys(assets).length) {
     html = html.replace(/(["'(])(images\/[a-z0-9-]+\.(?:jpg|png))(?=["')])/gi, (m, q, path) => (assets[path] ? q + assets[path] : m));
   }
-  const extra = NAV_SCRIPT + (opts.editMode ? EDIT_SCRIPT(opts.selected ?? -1) : "");
+  const follow = opts.follow
+    ? `<script>(function(){document.documentElement.classList.remove("js");var s=document.querySelectorAll("[data-section]");var l=s[s.length-1];if(l){l.classList.add("okike-new");l.scrollIntoView({block:"center"});}})();</script><style>.okike-new{animation:okikeIn .6s ease both}@keyframes okikeIn{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}html{scroll-behavior:auto!important}</style>`
+    : "";
+  const extra = NAV_SCRIPT + follow + (opts.editMode ? EDIT_SCRIPT(opts.selected ?? -1) : "");
   return /<\/body>/i.test(html) ? html.replace(/<\/body>/i, `${extra}</body>`) : html + extra;
 }
 
