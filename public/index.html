@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OKIKE Site Builder</title>
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="description" content="Describe your website. AI plans it, builds it, and you edit it by clicking.">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="mark" aria-hidden="true">O</span>
+        <div>
+          <strong>OKIKE Site Builder</strong>
+          <small>Private preview</small>
+        </div>
+      </div>
+      <ol id="stepper" class="stepper" aria-label="Progress">
+        <li data-step="describe"><span>1</span>Describe</li>
+        <li data-step="plan"><span>2</span>Plan</li>
+        <li data-step="build"><span>3</span>Build</li>
+        <li data-step="site"><span>4</span>Edit</li>
+      </ol>
+      <details id="sites-menu" class="sites-menu">
+        <summary><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16M4 12h16M4 19h16"/></svg><span id="sites-count">Your sites</span></summary>
+        <section class="projects">
+          <div class="projects-head">
+            <span class="label">Your sites</span>
+            <button id="new" class="link">+ New site</button>
+          </div>
+          <ul id="project-list"></ul>
+          <p class="hint">Sites are saved in this browser only.</p>
+        </section>
+      </details>
+    </header>
+
+    <aside class="panel">
+      <div class="panel-scroll">
+
+      <!-- Step 1: describe -->
+      <section id="create-box">
+        <h1 class="panel-title">What should we build?</h1>
+        <p class="hint">Say who it's for, what pages you want, colours, and how people contact you. The more you say, the better the plan.</p>
+        <label for="prompt" class="sr-only">Describe your website</label>
+        <textarea id="prompt" rows="6" placeholder="Example: A website for &quot;Mama Ekaette Kitchen&quot;, a restaurant in Uyo serving afang soup and jollof rice. Home, menu and contact pages, warm orange colours, WhatsApp order button on 0803 000 0000."></textarea>
+        <div class="chips" id="examples"></div>
+        <label class="upload-inline">
+          <input type="file" id="first-photos" accept="image/*" multiple>
+          <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 16l4-4 4 4 3-3 5 5M4 4h16v16H4z"/></svg>Add your photos <small class="muted">optional</small></span>
+        </label>
+        <p id="first-photos-note" class="hint"></p>
+      </section>
+
+      <!-- Step 2: the plan -->
+      <section id="plan-box" hidden>
+        <h1 class="panel-title">Here's the plan</h1>
+        <p class="hint">Change anything you like, then build. The outline on the right updates as you type.</p>
+        <p id="plan-summary" class="summary"></p>
+        <div id="plan-question" class="question" hidden>
+          <label for="plan-answer" class="label" id="plan-question-text"></label>
+          <input id="plan-answer" type="text" placeholder="Your answer">
+        </div>
+        <div class="grid2">
+          <label>Name<input id="plan-name" type="text"></label>
+          <label>Look<select id="plan-preset"></select></label>
+          <label>Main colour<input id="plan-brand" type="color"></label>
+          <label>Second colour<input id="plan-accent" type="color"></label>
+        </div>
+        <label>Tone<input id="plan-tone" type="text" placeholder="Warm and friendly"></label>
+        <label>Pages and sections <small class="muted">one page per line</small>
+          <textarea id="plan-pages" rows="4"></textarea>
+        </label>
+        <details class="sections-help"><summary>Sections you can use</summary><p id="section-list" class="hint"></p></details>
+        <div class="grid2">
+          <label>Phone<input id="plan-phone" type="tel"></label>
+          <label>WhatsApp<input id="plan-whatsapp" type="tel"></label>
+          <label>Email<input id="plan-email" type="email"></label>
+          <label>Address<input id="plan-address" type="text"></label>
+        </div>
+        <label>Anything else to include<textarea id="plan-notes" rows="2" placeholder="Prices, dishes, opening hours, real customer reviews…"></textarea></label>
+      </section>
+
+      <!-- Step 3: the site exists -->
+      <section id="edit-box" hidden>
+        <div id="section-box" class="card" hidden>
+          <div class="card-head">
+            <strong id="section-title">Section</strong>
+            <button id="section-close" class="link" title="Close">Done</button>
+          </div>
+          <label for="section-prompt" class="label">Change this section</label>
+          <textarea id="section-prompt" rows="3" placeholder="Example: Make the heading shorter and add a fourth item about delivery."></textarea>
+          <button id="section-apply" class="primary wide">Apply to this section</button>
+          <div class="row tight">
+            <button id="section-up" title="Move up">↑ Up</button>
+            <button id="section-down" title="Move down">↓ Down</button>
+            <button id="section-remove" class="danger-text">Remove</button>
+          </div>
+          <div class="row tight">
+            <select id="section-add-type" aria-label="Section to add"></select>
+            <button id="section-add">Add below</button>
+          </div>
+        </div>
+
+        <div id="site-change">
+          <h1 class="panel-title">Make it yours</h1>
+          <label for="edit-prompt" class="label">Ask for a change to the whole site</label>
+          <textarea id="edit-prompt" rows="3" placeholder="Example: Add a gallery page and make it feel more premium."></textarea>
+          <p class="hint">Tip: press <b>Edit sections</b> above the preview, then click any part of the page to change just that part.</p>
+        </div>
+
+        <details id="style-box" class="card">
+          <summary><strong>Style and details</strong> <small class="muted">changes show at once, no AI needed</small></summary>
+          <div class="grid2">
+            <label>Name<input id="st-name" type="text"></label>
+            <label>Look<select id="st-preset"></select></label>
+            <label>Main colour<input id="st-brand" type="color"></label>
+            <label>Second colour<input id="st-accent" type="color"></label>
+            <label>Phone<input id="st-phone" type="tel"></label>
+            <label>WhatsApp<input id="st-whatsapp" type="tel"></label>
+            <label>Email<input id="st-email" type="email"></label>
+            <label>Address<input id="st-address" type="text"></label>
+          </div>
+          <label>Opening hours<input id="st-hours" type="text" placeholder="Mon to Sat, 9am to 7pm"></label>
+          <div class="uploads">
+            <div>
+              <span class="label">Logo</span>
+              <div id="logo-slot" class="thumbs"></div>
+              <label class="upload-inline"><input type="file" id="logo-file" accept="image/*"><span>Upload logo</span></label>
+            </div>
+            <div>
+              <span class="label">Your photos <small class="muted">up to 8</small></span>
+              <div id="photo-slot" class="thumbs"></div>
+              <label class="upload-inline"><input type="file" id="photo-files" accept="image/*" multiple><span>Upload photos</span></label>
+              <button id="use-photos" class="link" hidden>Put my photos into the site</button>
+            </div>
+          </div>
+        </details>
+
+        <details id="checks-box" class="card" hidden>
+          <summary><strong>Checks</strong> <span id="checks-count" class="muted"></span></summary>
+          <ul id="checks-list"></ul>
+        </details>
+      </section>
+
+      <!-- Old sites made before the plan step: raw HTML editing -->
+      <section id="legacy-box" hidden>
+        <p class="hint">This site was made with the older builder. You can still ask for changes.</p>
+        <label for="legacy-prompt" class="label">Ask for a change</label>
+        <textarea id="legacy-prompt" rows="3" placeholder="Example: Make the header dark green and add a gallery page."></textarea>
+      </section>
+
+      </div>
+
+      <div class="panel-foot">
+        <p id="status" class="status" role="status" aria-live="polite"></p>
+        <details id="log-box" hidden>
+          <summary>See what the AI is writing</summary>
+          <pre id="log"></pre>
+        </details>
+        <div class="row">
+          <button id="back" class="ghost" hidden>← Back</button>
+          <button id="go" class="primary grow">Plan my site</button>
+          <button id="stop" class="ghost" hidden>Stop</button>
+        </div>
+        <label class="model-pick"><span>AI model</span><select id="model" aria-label="AI model"></select></label>
+        <p class="hint kbd-hint">Tip: Ctrl + Enter also runs it.</p>
+      </div>
+    </aside>
+
+    <main class="stage">
+      <div class="toolbar">
+        <div class="seg">
+          <button id="device" class="ghost icon-btn" title="Switch phone / desktop view"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg><span>Phone view</span></button>
+          <button id="edit-mode" class="ghost icon-btn" disabled aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4"/></svg><span>Edit sections</span></button>
+        </div>
+        <div class="tools">
+          <button id="undo" class="ghost icon-btn" disabled title="Undo last change"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5M4 9h10a6 6 0 010 12h-3"/></svg><span>Undo</span></button>
+          <button id="code" class="ghost icon-btn" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5"/></svg><span>Code</span></button>
+          <button id="download" class="primary icon-btn" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg><span>Download .zip</span></button>
+        </div>
+      </div>
+      <div class="preview-wrap" id="preview-wrap">
+        <div id="empty" class="empty">
+          <div id="welcome">
+            <p class="eyebrow">Free AI website builder</p>
+            <h2>Describe a website. Get a real one in a minute.</h2>
+            <p class="lead">Start from an idea below, or write your own on the left.</p>
+            <div id="example-cards" class="example-cards"></div>
+            <ol class="how">
+              <li><b>Describe</b><span>Tell it about the business in plain words.</span></li>
+              <li><b>Check the plan</b><span>See the pages and sections before anything is built.</span></li>
+              <li><b>Click to edit</b><span>Click any part of the page and say what to change.</span></li>
+            </ol>
+          </div>
+          <div id="plan-outline" class="plan-outline" hidden></div>
+        </div>
+        <div id="browser" class="browser" hidden>
+          <div class="chrome">
+            <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span id="address" class="address"></span>
+          </div>
+          <div id="tabs" class="tabs" role="tablist"></div>
+          <div class="frame-box">
+            <div id="edit-banner" class="edit-banner" hidden>Click any part of the page to change just that part</div>
+            <iframe id="preview" title="Website preview" sandbox="allow-scripts allow-forms allow-modals allow-popups" hidden></iframe>
+          </div>
+        </div>
+        <div id="busy" class="busy" hidden>
+          <div class="busy-card">
+            <div class="spinner" aria-hidden="true"></div>
+            <strong id="busy-title">Working…</strong>
+            <p id="busy-text"></p>
+            <div class="skeleton" aria-hidden="true"><i></i><i></i><i></i></div>
+          </div>
+        </div>
+      </div>
+      <div id="code-view" class="code-view" hidden>
+        <select id="code-file" aria-label="File"></select>
+        <pre id="code-text"></pre>
+      </div>
+    </main>
+  </div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

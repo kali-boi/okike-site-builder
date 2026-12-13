@@ -1,0 +1,35 @@
+# OKIKE Site Builder (first version)
+
+Describe a website in plain words. The AI writes a short plan you can change, then builds the site from a design kit. Click any part of the preview to change just that part, restyle it instantly, add your logo and photos, and download it as a .zip.
+
+Runs entirely on free tiers: free AI models (Google Gemini or OpenRouter free models) and free hosting (Vercel Hobby). Claude and paid credits plug in later by changing config, not code.
+
+**Setup steps:** see [SETUP.md](SETUP.md).
+
+## What it does
+- **Plan step:** the AI first reads the description and writes a plan: name, look, colours, tone, pages and their sections, contact details. It asks one question if something essential is missing. You edit the plan, then build.
+- **Design kit:** 6 looks (Modern, Classic, Bold, Warm, Minimal, Elegant) and 21 ready section templates (hero, menu, pricing, gallery, reviews, opening hours, FAQ, contact and more). The AI fills in the sections as JSON instead of writing raw HTML, so sites look polished, work on phones and don't break.
+- **Click to edit:** press Edit sections, click any part of the page, and describe the change. Only that section is redone. Move sections up or down, remove them, or add a new one that the AI writes.
+- **Style and details:** change the look, colours, name, phone, WhatsApp, email, address and hours instantly, with no AI call. Upload a logo and up to 8 photos; they're shrunk in the browser and go into the site and the .zip.
+- **Auto-check:** after every change it fixes broken links, adds a missing hero or empty-page placeholder, fixes hard-to-read colours, and lists what's left to fill in (placeholders, missing WhatsApp number, contact details).
+- Live preview with page tabs, phone and desktop views, and working links between pages.
+- Ask for changes in plain words; the AI only rewrites the files that change. Undo up to 15 steps.
+- See the code, and download everything as a .zip ready for any host.
+- Sites are saved in the browser. Free tier limit per visitor per day (`FREE_RUNS_PER_DAY`).
+- If one free model is busy or out of quota, it tries the next free one automatically.
+
+## How it's built
+- No frameworks and no dependencies to run. Plain Node.js server for local use; the same handlers run as Vercel functions in `api/`.
+- `models.config.js` is the one list of AI models. Each has a tier (free or paid), a credit cost, and fallbacks.
+- `lib/providers/` has one small file per AI provider: Gemini, OpenRouter, Claude (official SDK, off for now) and an offline practice model.
+- `lib/limits.js` holds the free-tier counter and the `chargeCredits` hook for paid credits.
+- Preview runs in a sandboxed frame so generated code can't touch the app.
+- `public/shared/kit.js` is the design kit (looks, sections, renderer). `site.js` cleans whatever JSON the AI returns into a safe shape. `check.js` is the auto-check. The same files run in the browser and in tests, and the kit's section list is what the AI is told about (`lib/prompt.js`).
+- Planning has its own daily allowance (3 times the build allowance), so trying plans doesn't use up builds.
+- Sites made with the first version still open and can be edited the old way.
+
+## Not in this version (next phases of the plan)
+- Accounts, saved sites in a database, credit balances (Supabase).
+- Paystack checkout for credits.
+- One-click publishing to a subdomain (Cloudflare Pages).
+- The free-tier counter is in memory, so on Vercel it isn't shared between server copies yet.
