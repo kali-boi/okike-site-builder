@@ -5,6 +5,7 @@ import { PRESETS, PRESET_IDS, SECTIONS, SECTION_TYPES, renderSite } from "./shar
 import { extractJson, normalizePlan, normalizeSite, normalizeSection, pagesToText, textToPages, partialSections } from "./shared/site.js";
 import { autoFixSite, checkFiles, fixPhotoRefs, usePhotos } from "./shared/check.js";
 import { photoQueries, applyPhotos } from "./shared/photos.js";
+import { TEMPLATES } from "./shared/templates.js";
 
 const $ = (id) => document.getElementById(id);
 const STORE = "okike.sites.v1";
@@ -927,7 +928,10 @@ async function send(text) {
       return;
     }
     // site
-    if (action === "style" && applyStyle(data.style)) return say("Changed the look. Press Undo to go back.", "note");
+    if (action === "style" && applyStyle(data.style)) {
+      setStatus("Changed the look.");
+      return say("Changed the look. Press Undo to go back.", "note");
+    }
     if (action === "edit" || action === "build" || action === "style" || action === "plan") return changeSite(instruction);
     if (!words) say("Tell me what you'd like to change.");
   });
@@ -1219,6 +1223,41 @@ for (const [label, text, c1, c2] of EXAMPLES) {
     fillComposer(text);
   };
   $("example-cards").appendChild(card);
+}
+
+// Ready sites: a small live picture of each, and one tap makes it yours to change.
+function useTemplate(t) {
+  if (running) return;
+  current = { id: crypto.randomUUID(), name: t.site.name, prompt: "", plan: null, site: null, files: {}, assets: {}, chat: [], history: [], updatedAt: 0 };
+  state.sites.push(current);
+  state.currentId = current.id;
+  draft = { prompt: "", plan: null, chat: [], assets: {} };
+  page = "index.html";
+  panel = "chat";
+  applySite(structuredClone(t.site), { record: false });
+  say(`I've started you from the ${t.label.toLowerCase()} site. Tell me your business name, what you do and your WhatsApp number, and I'll make it yours. You can also ask for any change, like "make it green" or "add a page for prices".`);
+}
+for (const t of TEMPLATES) {
+  const files = renderSite(normalizeSite(t.site));
+  const card = document.createElement("button");
+  card.type = "button";
+  card.className = "template-card";
+  card.dataset.template = t.id;
+  const thumb = document.createElement("iframe");
+  thumb.setAttribute("sandbox", "");
+  thumb.setAttribute("loading", "lazy");
+  thumb.setAttribute("tabindex", "-1");
+  thumb.setAttribute("aria-hidden", "true");
+  thumb.srcdoc = buildPreview(files, "index.html");
+  const box = document.createElement("span");
+  box.className = "thumb";
+  box.append(thumb);
+  const text = document.createElement("span");
+  text.className = "tpl-text";
+  text.innerHTML = `<b>${esc(t.label)}</b><small>${esc(t.blurb)}</small>`;
+  card.append(box, text);
+  card.onclick = () => useTemplate(t);
+  $("template-cards").appendChild(card);
 }
 
 if (draft.plan) fillPlanForm(draft.plan);

@@ -119,3 +119,16 @@ test("watch it build: finished sections are read from a half-written page", asyn
   assert.match(doc, /scrollIntoView/);
   assert.doesNotMatch(buildPreview(files, "index.html"), /okike-new/);
 });
+
+test("every ready site renders cleanly and uses the kit's own sections and looks", async () => {
+  const { TEMPLATES } = await import("../public/shared/templates.js");
+  const { autoFixSite } = await import("../public/shared/check.js");
+  assert.ok(TEMPLATES.length >= 6);
+  for (const t of TEMPLATES) {
+    assert.ok(PRESET_IDS.includes(t.site.preset), t.id);
+    for (const p of t.site.pages) for (const s of p.sections) assert.ok(SECTION_TYPES.includes(s.type), `${t.id}: ${s.type}`);
+    const files = renderSite(autoFixSite(normalizeSite(t.site)).site);
+    assert.match(files["index.html"], new RegExp(t.site.name));
+    assert.doesNotMatch(files["index.html"], /undefined|\[object Object\]/, t.id);
+  }
+});
