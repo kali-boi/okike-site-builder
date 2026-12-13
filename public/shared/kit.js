@@ -7,9 +7,9 @@
 export const PRESETS = {
   modern: {
     label: "Modern",
-    fonts: { head: "'Inter', system-ui, sans-serif", body: "'Inter', system-ui, sans-serif", url: "family=Inter:wght@400;600;800" },
-    bg: "#ffffff", surface: "#f4f5f7", ink: "#15171a", muted: "#5d6470", radius: "14px", heroStyle: "gradient",
-    brand: "#2456d6", accent: "#13b38b", headWeight: 800,
+    fonts: { head: "'Plus Jakarta Sans', system-ui, sans-serif", body: "'Inter', system-ui, sans-serif", url: "family=Plus+Jakarta+Sans:wght@600;800&family=Inter:wght@400;500;600" },
+    bg: "#ffffff", surface: "#f5f6f8", ink: "#111318", muted: "#5d6470", radius: "16px", heroStyle: "mesh",
+    brand: "#2456d6", accent: "#13b38b", headWeight: 800, pill: true,
   },
   classic: {
     label: "Classic",
@@ -42,6 +42,26 @@ export const PRESETS = {
     brand: "#c9a24a", accent: "#e8d9b0", headWeight: 700,
   },
 };
+Object.assign(PRESETS, {
+  vibrant: {
+    label: "Vibrant",
+    fonts: { head: "'Sora', system-ui, sans-serif", body: "'DM Sans', system-ui, sans-serif", url: "family=Sora:wght@600;800&family=DM+Sans:wght@400;500;700" },
+    bg: "#ffffff", surface: "#f7f4ff", ink: "#140f24", muted: "#5f5a72", radius: "22px", heroStyle: "mesh",
+    brand: "#7c3aed", accent: "#f43f5e", headWeight: 800, pill: true,
+  },
+  fresh: {
+    label: "Fresh",
+    fonts: { head: "'DM Serif Display', Georgia, serif", body: "'DM Sans', system-ui, sans-serif", url: "family=DM+Serif+Display&family=DM+Sans:wght@400;500;700" },
+    bg: "#fbfaf6", surface: "#eef3ec", ink: "#1c2420", muted: "#5c6a62", radius: "18px", heroStyle: "split-soft",
+    brand: "#2f6f4f", accent: "#e9a23b", headWeight: 400, pill: true,
+  },
+  night: {
+    label: "Night",
+    fonts: { head: "'Space Grotesk', system-ui, sans-serif", body: "'Inter', system-ui, sans-serif", url: "family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600" },
+    bg: "#0b0d12", surface: "#141821", ink: "#eef1f6", muted: "#9aa3b2", radius: "14px", heroStyle: "mesh",
+    brand: "#22d3ee", accent: "#a78bfa", headWeight: 700, pill: true,
+  },
+});
 export const PRESET_IDS = Object.keys(PRESETS);
 
 // ---------- sections ----------
@@ -67,6 +87,10 @@ export const SECTIONS = {
   contact: "Contact details from the site's contact info, plus an optional message form. Fields: heading, text, form (true/false)",
   location: "Where to find them. Fields: heading, text, address",
   logos: "Partners, clients or sponsors shown as names. Fields: heading, items [{name}]",
+  showcase: "Alternating photo and text rows that highlight 2-4 key offers in depth. Fields: heading, items [{title, text, image, button {label, link} (optional)}]",
+  products: "Things people can buy or order, as cards with photo and price. Fields: heading, text, items [{name, description, price, image, button {label, link}}] (button link usually \"whatsapp\")",
+  highlight: "One big bold statement, promise or mission line, with a short line under it. Fields: heading, text",
+  video: "A YouTube video the owner gave a link to (never invent one). Fields: heading, text, url",
   text: "Plain text block for anything else. Fields: heading, text",
 };
 export const SECTION_TYPES = Object.keys(SECTIONS);
@@ -141,6 +165,8 @@ export function imageSrc(value, w = 1200, h = 800) {
   const v = String(value || "").trim();
   const m = v.match(/^photo:(\d{1,2})$/i);
   if (m) return `images/photo-${m[1]}.jpg`;
+  // Pexels photos are stored without size, and sized here for each place they're used.
+  if (/^https:\/\/images\.pexels\.com\/photos\/\d+\/[\w.-]+\.(jpe?g|png)$/i.test(v)) return `${v}?auto=compress&cs=tinysrgb&w=${w}&h=${h}&fit=crop`;
   if (/^https:\/\/[^\s"'<>]+$/i.test(v)) return v;
   const seed = v.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "business";
   return `https://picsum.photos/seed/${seed}/${w}/${h}`;
@@ -162,8 +188,14 @@ function icon(name) {
   return `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
 }
 
-function head(heading, text) {
-  return `${heading ? `<h2>${esc(heading)}</h2>` : ""}${text ? `<p class="lead">${esc(text)}</p>` : ""}`;
+function head(heading, text, kicker) {
+  return `${kicker ? `<p class="kicker">${esc(kicker)}</p>` : ""}${heading ? `<h2>${esc(heading)}</h2>` : ""}${text ? `<p class="lead">${esc(text)}</p>` : ""}`;
+}
+
+// YouTube links only, turned into the privacy-friendly embed address.
+export function youtubeEmbed(url) {
+  const m = String(url || "").match(/^https:\/\/(?:www\.|m\.)?(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/)|youtu\.be\/)([\w-]{11})/);
+  return m ? `https://www.youtube-nocookie.com/embed/${m[1]}` : null;
 }
 
 const list = (a) => (Array.isArray(a) ? a : []);
@@ -171,61 +203,62 @@ const list = (a) => (Array.isArray(a) ? a : []);
 // ---------- section renderers ----------
 const RENDER = {
   hero: (s, site) => `<div class="wrap hero-inner">
+    ${s.kicker ? `<p class="kicker">${esc(s.kicker)}</p>` : ""}
     <h1>${esc(s.heading || site.name)}</h1>
     ${s.text ? `<p class="lead">${esc(s.text)}</p>` : ""}
     <div class="actions">${button(s.button, site)}${button(s.button2, site, "btn btn-ghost")}</div>
   </div>`,
   "hero-split": (s, site) => `<div class="wrap split">
-    <div><h1>${esc(s.heading || site.name)}</h1>${s.text ? `<p class="lead">${esc(s.text)}</p>` : ""}<div class="actions">${button(s.button, site)}</div></div>
+    <div>${s.kicker ? `<p class="kicker">${esc(s.kicker)}</p>` : ""}<h1>${esc(s.heading || site.name)}</h1>${s.text ? `<p class="lead">${esc(s.text)}</p>` : ""}<div class="actions">${button(s.button, site)}${button(s.button2, site, "btn btn-ghost")}</div></div>
     ${img(s.image || site.name, s.heading || site.name, 900, 700, "rounded")}
   </div>`,
   about: (s) => `<div class="wrap ${s.image ? "split" : "narrow"}">
-    <div>${head(s.heading)}${paragraphs(s.text)}</div>
+    <div>${head(s.heading, "", s.kicker)}${paragraphs(s.text)}</div>
     ${s.image ? img(s.image, s.heading, 900, 700, "rounded") : ""}
   </div>`,
-  features: (s) => `<div class="wrap">${head(s.heading, s.text)}<div class="grid">
+  features: (s) => `<div class="wrap">${head(s.heading, s.text, s.kicker)}<div class="grid">
     ${list(s.items).map((i) => `<div class="card">${icon(i.icon)}<h3>${esc(i.title)}</h3><p>${esc(i.text)}</p></div>`).join("\n")}
   </div></div>`,
-  services: (s) => `<div class="wrap">${head(s.heading, s.text)}<div class="grid">
+  services: (s) => `<div class="wrap">${head(s.heading, s.text, s.kicker)}<div class="grid">
     ${list(s.items).map((i) => `<div class="card">${i.image ? img(i.image, i.title, 600, 400, "card-img") : ""}<h3>${esc(i.title)}</h3><p>${esc(i.text)}</p>${i.price ? `<p class="price">${esc(i.price)}</p>` : ""}</div>`).join("\n")}
   </div></div>`,
-  menu: (s) => `<div class="wrap narrow">${head(s.heading, s.text)}
+  menu: (s) => `<div class="wrap narrow">${head(s.heading, s.text, s.kicker)}
     ${list(s.categories).map((c) => `<div class="menu-cat"><h3>${esc(c.name)}</h3><ul class="menu-list">
       ${list(c.items).map((i) => `<li><div><strong>${esc(i.name)}</strong>${i.description ? `<span>${esc(i.description)}</span>` : ""}</div>${i.price ? `<b>${esc(i.price)}</b>` : ""}</li>`).join("\n")}
     </ul></div>`).join("\n")}
   </div>`,
-  pricing: (s, site) => `<div class="wrap">${head(s.heading, s.text)}<div class="grid">
+  pricing: (s, site) => `<div class="wrap">${head(s.heading, s.text, s.kicker)}<div class="grid">
     ${list(s.plans).map((p) => `<div class="card plan${p.featured ? " featured" : ""}"><h3>${esc(p.name)}</h3><p class="plan-price">${esc(p.price)}${p.period ? `<small> / ${esc(p.period)}</small>` : ""}</p>
       <ul class="ticks">${list(p.features).map((f) => `<li>${icon("check")}${esc(f)}</li>`).join("")}</ul>${button(p.button, site)}</div>`).join("\n")}
   </div></div>`,
-  gallery: (s) => `<div class="wrap">${head(s.heading)}<div class="gallery">
+  gallery: (s) => `<div class="wrap">${head(s.heading, "", s.kicker)}<div class="gallery">
     ${list(s.images).map((g) => `<figure>${img(g.image, g.caption || s.heading, 800, 600)}${g.caption ? `<figcaption>${esc(g.caption)}</figcaption>` : ""}</figure>`).join("\n")}
   </div></div>`,
-  testimonials: (s) => `<div class="wrap">${head(s.heading)}<div class="grid">
+  testimonials: (s) => `<div class="wrap">${head(s.heading, "", s.kicker)}<div class="grid">
     ${list(s.items).map((t) => `<blockquote class="card quote"><p>&ldquo;${esc(t.quote)}&rdquo;</p><footer><strong>${esc(t.name)}</strong>${t.role ? `<span>${esc(t.role)}</span>` : ""}</footer></blockquote>`).join("\n")}
   </div></div>`,
-  team: (s) => `<div class="wrap">${head(s.heading)}<div class="grid">
+  team: (s) => `<div class="wrap">${head(s.heading, "", s.kicker)}<div class="grid">
     ${list(s.items).map((p) => `<div class="card person">${img(p.image || "portrait", p.name, 400, 400, "avatar")}<h3>${esc(p.name)}</h3>${p.role ? `<p class="muted">${esc(p.role)}</p>` : ""}${p.bio ? `<p>${esc(p.bio)}</p>` : ""}</div>`).join("\n")}
   </div></div>`,
   stats: (s) => `<div class="wrap"><div class="stats">
     ${list(s.items).map((i) => `<div><b>${esc(i.value)}</b><span>${esc(i.label)}</span></div>`).join("\n")}
   </div></div>`,
-  steps: (s) => `<div class="wrap">${head(s.heading)}<ol class="steps">
+  steps: (s) => `<div class="wrap">${head(s.heading, "", s.kicker)}<ol class="steps">
     ${list(s.items).map((i) => `<li><h3>${esc(i.title)}</h3><p>${esc(i.text)}</p></li>`).join("\n")}
   </ol></div>`,
-  projects: (s, site) => `<div class="wrap">${head(s.heading)}<div class="grid">
+  projects: (s, site) => `<div class="wrap">${head(s.heading, "", s.kicker)}<div class="grid">
     ${list(s.items).map((p) => `<div class="card">${img(p.image || p.title, p.title, 600, 400, "card-img")}<h3>${esc(p.title)}</h3><p>${esc(p.text)}</p>${p.link ? button({ label: "View project", link: p.link }, site, "text-link") : ""}</div>`).join("\n")}
   </div></div>`,
-  schedule: (s) => `<div class="wrap narrow">${head(s.heading)}<ul class="timeline">
+  schedule: (s) => `<div class="wrap narrow">${head(s.heading, "", s.kicker)}<ul class="timeline">
     ${list(s.items).map((i) => `<li><time>${esc(i.time)}</time><div><h3>${esc(i.title)}</h3>${i.text ? `<p>${esc(i.text)}</p>` : ""}</div></li>`).join("\n")}
   </ul></div>`,
-  hours: (s) => `<div class="wrap narrow">${head(s.heading || "Opening hours")}<ul class="hours">
+  hours: (s) => `<div class="wrap narrow">${head(s.heading || "Opening hours", "", s.kicker)}<ul class="hours">
     ${list(s.items).map((i) => `<li><span>${esc(i.day)}</span><b>${esc(i.time)}</b></li>`).join("\n")}
   </ul></div>`,
-  faq: (s) => `<div class="wrap narrow">${head(s.heading || "Questions")}
+  faq: (s) => `<div class="wrap narrow">${head(s.heading || "Questions", "", s.kicker)}
     ${list(s.items).map((i) => `<details><summary>${esc(i.question)}</summary><p>${esc(i.answer)}</p></details>`).join("\n")}
   </div>`,
-  cta: (s, site) => `<div class="wrap cta-inner"><div>${head(s.heading, s.text)}</div>${button(s.button, site, "btn btn-light")}</div>`,
+  cta: (s, site) => `<div class="wrap cta-inner"><div>${head(s.heading, s.text, s.kicker)}</div>${button(s.button, site, "btn btn-light")}</div>`,
   contact: (s, site) => {
     const c = site.contact || {};
     const wa = whatsappLink(site);
@@ -239,7 +272,7 @@ const RENDER = {
       ? `<form class="form" data-email="${esc(c.email || "")}"><label>Your name <input name="name" required></label><label>Your message <textarea name="message" rows="4" required></textarea></label><button class="btn" type="submit">Send message</button></form>`
       : "";
     return `<div class="wrap split">
-      <div>${head(s.heading || "Get in touch", s.text)}<ul class="contact-list">${rows.join("") || "<li>[Add your phone number and email]</li>"}</ul>
+      <div>${head(s.heading || "Get in touch", s.text, s.kicker)}<ul class="contact-list">${rows.join("") || "<li>[Add your phone number and email]</li>"}</ul>
       ${wa ? `<a class="btn btn-wa" href="${esc(wa)}" target="_blank" rel="noopener">Chat on WhatsApp</a>` : ""}</div>
       ${form}
     </div>`;
@@ -247,11 +280,25 @@ const RENDER = {
   location: (s, site) => {
     const address = s.address || site.contact?.address || "";
     const q = encodeURIComponent(address || site.name);
-    return `<div class="wrap narrow">${head(s.heading || "Find us", s.text)}${address ? `<p class="address">${icon("map")}${esc(address)}</p>` : ""}
+    return `<div class="wrap narrow">${head(s.heading || "Find us", s.text, s.kicker)}${address ? `<p class="address">${icon("map")}${esc(address)}</p>` : ""}
       <a class="btn" href="https://www.google.com/maps/search/?api=1&amp;query=${q}" target="_blank" rel="noopener">Open in Google Maps</a></div>`;
   },
-  logos: (s) => `<div class="wrap">${head(s.heading)}<ul class="logos">${list(s.items).map((i) => `<li>${esc(i.name)}</li>`).join("")}</ul></div>`,
-  text: (s) => `<div class="wrap narrow">${head(s.heading)}${paragraphs(s.text)}</div>`,
+  logos: (s) => `<div class="wrap">${head(s.heading, "", s.kicker)}<ul class="logos">${list(s.items).map((i) => `<li>${esc(i.name)}</li>`).join("")}</ul></div>`,
+  text: (s) => `<div class="wrap narrow">${head(s.heading, "", s.kicker)}${paragraphs(s.text)}</div>`,
+  showcase: (s, site) => `<div class="wrap">${head(s.heading, s.text, s.kicker)}
+    ${list(s.items).map((i, n) => `<div class="showcase-row${n % 2 ? " flip" : ""}">
+      ${img(i.image || i.title || site.name, i.title, 900, 680, "rounded")}
+      <div><h3>${esc(i.title)}</h3>${paragraphs(i.text)}${button(i.button, site)}</div>
+    </div>`).join("\n")}
+  </div>`,
+  products: (s, site) => `<div class="wrap">${head(s.heading, s.text, s.kicker)}<div class="grid products">
+    ${list(s.items).map((i) => `<div class="card product">${img(i.image || i.name || site.name, i.name, 600, 600, "card-img square")}<div class="product-top"><h3>${esc(i.name)}</h3>${i.price ? `<b class="price">${esc(i.price)}</b>` : ""}</div>${i.description ? `<p class="muted">${esc(i.description)}</p>` : ""}${button(i.button || { label: whatsappLink(site) ? "Order on WhatsApp" : "Enquire", link: whatsappLink(site) ? "whatsapp" : "#contact" }, site, "btn btn-small")}</div>`).join("\n")}
+  </div></div>`,
+  highlight: (s) => `<div class="wrap narrow highlight-inner">${s.kicker ? `<p class="kicker">${esc(s.kicker)}</p>` : ""}<p class="big-line">${esc(s.heading || "")}</p>${s.text ? `<p class="lead">${esc(s.text)}</p>` : ""}</div>`,
+  video: (s) => {
+    const src = youtubeEmbed(s.url);
+    return `<div class="wrap narrow">${head(s.heading, s.text, s.kicker)}${src ? `<div class="video"><iframe src="${esc(src)}" title="${esc(s.heading || "Video")}" loading="lazy" allow="accelerometer; encrypted-media; picture-in-picture" allowfullscreen></iframe></div>` : `<p class="muted">[Add a YouTube link for your video]</p>`}</div>`;
+  },
 };
 
 // Section ids: the first contact section on a page is "contact", the next "contact-2", and so on,
@@ -274,7 +321,7 @@ export function renderSection(section, index, site, id = section.type) {
 
 function heroBg(section, site) {
   const p = PRESETS[site.preset] || PRESETS.modern;
-  if (p.heroStyle !== "image" && !section.image) return "";
+  if (p.heroStyle !== "image" && p.heroStyle !== "split-soft" && !section.image) return "";
   const src = imageSrc(section.image || site.name, 1600, 900);
   return ` style="--hero-img: url('${esc(src)}')" data-hero-image="1"`;
 }
@@ -339,6 +386,8 @@ function stylesFor(site) {
   --accent: ${t.accent}; --on-accent: ${t.onAccent};
   --bg: ${p.bg}; --surface: ${p.surface}; --ink: ${p.ink}; --muted: ${p.muted};
   --radius: ${p.radius}; --head: ${p.fonts.head}; --body: ${p.fonts.body}; --head-weight: ${p.headWeight};
+  --btn-radius: ${p.pill ? "999px" : p.radius}; --line: ${dark ? "rgba(255,255,255,.09)" : "rgba(17,19,24,.08)"};
+  --shadow: ${dark ? "0 1px 0 rgba(255,255,255,.04), 0 18px 40px rgba(0,0,0,.45)" : "0 1px 2px rgba(17,19,24,.04), 0 12px 32px rgba(17,19,24,.08)"};
 }
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; }
@@ -346,7 +395,9 @@ body { margin: 0; font-family: var(--body); color: var(--ink); background: var(-
 img { max-width: 100%; height: auto; display: block; }
 a { color: var(--brand-text); }
 h1, h2, h3 { font-family: var(--head); font-weight: var(--head-weight); line-height: 1.15; margin: 0 0 .5em; }
-h1 { font-size: clamp(2.2rem, 6vw, 3.8rem); }
+h1 { font-size: clamp(2.4rem, 6.4vw, 4.4rem); letter-spacing: -.02em; }
+h2 { letter-spacing: -.015em; }
+.kicker { display: inline-block; font-size: .78rem; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--brand-text); margin: 0 0 14px; }
 h2 { font-size: clamp(1.7rem, 4vw, 2.5rem); }
 h3 { font-size: 1.2rem; }
 p { margin: 0 0 1em; }
@@ -354,7 +405,7 @@ p { margin: 0 0 1em; }
 .narrow { max-width: 760px; }
 .lead { font-size: 1.15rem; color: var(--muted); max-width: 680px; }
 .muted { color: var(--muted); }
-.s { padding: 80px 0; }
+.s { padding: 96px 0; }
 .s:nth-of-type(even):not(.s-hero):not(.s-cta) { background: var(--surface); }
 
 .site-header { position: sticky; top: 0; z-index: 10; background: ${dark ? "rgba(15,14,12,.92)" : "rgba(255,255,255,.92)"}; backdrop-filter: blur(8px); border-bottom: 1px solid ${dark ? "#2a2723" : "#e9e9e9"}; }
@@ -366,8 +417,9 @@ p { margin: 0 0 1em; }
 .nav a[aria-current="page"], .nav a:hover { color: var(--brand-text); }
 .menu-toggle { display: none; background: none; border: 1px solid currentColor; color: var(--ink); border-radius: var(--radius); padding: 6px 10px; font: inherit; }
 
-.btn { display: inline-block; background: var(--brand); color: var(--on-brand); padding: 14px 26px; border-radius: var(--radius); font-weight: 700; text-decoration: none; border: 2px solid var(--brand); cursor: pointer; font: inherit; font-weight: 700; }
-.btn:hover { filter: brightness(1.08); }
+.btn { display: inline-block; background: var(--brand); color: var(--on-brand); padding: 14px 28px; border-radius: var(--btn-radius); font-weight: 700; text-decoration: none; border: 2px solid var(--brand); cursor: pointer; font: inherit; font-weight: 700; box-shadow: 0 8px 22px color-mix(in srgb, var(--brand) 30%, transparent); transition: transform .2s ease, box-shadow .2s ease, filter .2s ease; }
+.btn:hover { filter: brightness(1.06); transform: translateY(-2px); }
+.btn-small { padding: 10px 18px; font-size: .95rem; box-shadow: none; }
 .btn-ghost { background: transparent; color: inherit; border-color: currentColor; }
 .btn-light { background: var(--on-brand); color: var(--brand); border-color: var(--on-brand); }
 .btn-wa { background: #1fa855; border-color: #1fa855; color: #fff; margin-top: 12px; }
@@ -381,7 +433,8 @@ ${heroCss(p)}
 .split { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; align-items: center; }
 .rounded { border-radius: var(--radius); box-shadow: 0 20px 50px rgba(0,0,0,.15); }
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 24px; margin-top: 36px; }
-.card { background: var(--bg); border: 1px solid ${dark ? "#2a2723" : "#ececec"}; border-radius: var(--radius); padding: 26px; box-shadow: 0 4px 18px rgba(0,0,0,.05); }
+.card { background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); padding: 26px; box-shadow: var(--shadow); transition: transform .25s ease, box-shadow .25s ease; }
+.card:hover { transform: translateY(-4px); }
 .s:nth-of-type(odd) .card { background: var(--surface); }
 .card-img { margin: -26px -26px 18px; width: calc(100% + 52px); max-width: none; border-radius: var(--radius) var(--radius) 0 0; aspect-ratio: 3/2; object-fit: cover; }
 .icon { width: 40px; height: 40px; fill: var(--brand-text); margin-bottom: 12px; }
@@ -435,6 +488,23 @@ details p { margin: 10px 0 0; color: var(--muted); }
 .address .icon { width: 24px; height: 24px; margin: 0; }
 .logos { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 14px 36px; justify-content: center; margin-top: 24px; }
 .logos li { font-family: var(--head); font-size: 1.3rem; font-weight: 700; color: var(--muted); }
+.showcase-row { display: grid; grid-template-columns: 1.1fr 1fr; gap: 56px; align-items: center; margin-top: 64px; }
+.showcase-row.flip > img { order: 2; }
+.showcase-row img { aspect-ratio: 4/3; object-fit: cover; width: 100%; }
+.products .square { aspect-ratio: 1/1; }
+.product { display: flex; flex-direction: column; }
+.product .btn { margin-top: auto; align-self: flex-start; }
+.product-top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.s-highlight { text-align: center; }
+.big-line { font-family: var(--head); font-weight: var(--head-weight); font-size: clamp(1.9rem, 4.6vw, 3.2rem); line-height: 1.15; letter-spacing: -.02em; margin: 0 0 18px; }
+.highlight-inner .lead { margin: 0 auto; }
+.video { position: relative; aspect-ratio: 16/9; border-radius: var(--radius); overflow: hidden; box-shadow: var(--shadow); margin-top: 28px; }
+.video iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.photo-credit { font-size: .8rem; color: #888; margin-top: 6px; }
+/* Gentle fade-up as sections scroll into view. Off for people who prefer less motion. */
+.js .reveal { opacity: 0; transform: translateY(26px); transition: opacity .7s ease, transform .7s cubic-bezier(.2,.7,.2,1); }
+.js .reveal.in { opacity: 1; transform: none; }
+@media (prefers-reduced-motion: reduce) { .js .reveal { opacity: 1; transform: none; transition: none; } .btn, .card { transition: none; } }
 
 .site-footer { background: ${dark ? "#080706" : "#111"}; color: #ccc; padding: 48px 0 32px; }
 .site-footer a { color: #fff; }
@@ -442,13 +512,17 @@ details p { margin: 10px 0 0; color: var(--muted); }
 .footer-grid strong { color: #fff; font-family: var(--head); font-size: 1.2rem; }
 .footer-grid p { margin: 6px 0; }
 .copyright { margin-top: 28px; font-size: .85rem; color: #888; }
+.footer-nav { display: flex; flex-direction: column; gap: 6px; }
+.footer-nav a { color: #ccc; text-decoration: none; }
+.footer-nav a:hover { color: #fff; }
 .wa-float { position: fixed; right: 18px; bottom: 18px; background: #1fa855; color: #fff; border-radius: 999px; padding: 12px 18px; font-weight: 700; text-decoration: none; box-shadow: 0 8px 24px rgba(0,0,0,.25); z-index: 20; }
 
 @media (max-width: 800px) {
   body { font-size: 16px; }
   .s { padding: 56px 0; }
   .s-hero { padding: 84px 0; }
-  .split { grid-template-columns: 1fr; }
+  .split, .showcase-row { grid-template-columns: 1fr; gap: 28px; }
+  .showcase-row.flip > img { order: 0; }
   .menu-toggle { display: block; }
   .nav { display: none; position: absolute; top: 68px; left: 0; right: 0; flex-direction: column; gap: 0; background: var(--bg); border-bottom: 1px solid ${dark ? "#2a2723" : "#e9e9e9"}; }
   .nav.open { display: flex; }
@@ -466,6 +540,23 @@ function heroCss(p) {
 .s-hero .btn { background: var(--on-brand); color: var(--brand); border-color: var(--on-brand); }
 .s-hero .btn-ghost { background: transparent; color: var(--on-brand); border-color: var(--on-brand); }
 .s-hero[data-hero-image] { background: linear-gradient(rgba(0,0,0,.55), rgba(0,0,0,.55)), var(--hero-img) center/cover; color: #fff; }`;
+    case "mesh":
+      return `.s-hero { position: relative; overflow: hidden; padding: 150px 0 130px; background:
+  radial-gradient(60% 70% at 15% 20%, color-mix(in srgb, var(--brand) 38%, transparent), transparent 70%),
+  radial-gradient(50% 60% at 85% 30%, color-mix(in srgb, var(--accent) 34%, transparent), transparent 70%),
+  radial-gradient(70% 60% at 50% 110%, color-mix(in srgb, var(--brand) 22%, transparent), transparent 70%), var(--bg); }
+.s-hero h1 { max-width: 900px; margin-left: auto; margin-right: auto; }
+.s-hero .lead { color: var(--muted); }
+.s-hero .btn-ghost { color: var(--ink); }
+.s-hero[data-hero-image] { background: linear-gradient(rgba(0,0,0,.55), rgba(0,0,0,.55)), var(--hero-img) center/cover; color: #fff; }
+.s-hero[data-hero-image] .lead, .s-hero[data-hero-image] .btn-ghost, .s-hero[data-hero-image] .kicker { color: #fff; }`;
+    case "split-soft":
+      return `.s-hero { background: linear-gradient(90deg, var(--surface) 0 55%, transparent 55%), var(--hero-img, none) right/45% 100% no-repeat, var(--surface); text-align: left; padding: 140px 0; }
+.s-hero .hero-inner { max-width: 1120px; }
+.s-hero h1, .s-hero .lead { max-width: 560px; }
+.s-hero .lead { margin: 0; }
+.s-hero .actions { justify-content: flex-start; }
+@media (max-width: 800px) { .s-hero { background: var(--surface); padding: 90px 0; } }`;
     case "dark":
       return `.s-hero { background: #0d0d0d; color: #fff; }
 .s-hero .lead { color: #d6d6d6; }
@@ -482,7 +573,22 @@ function heroCss(p) {
   }
 }
 
-const SCRIPT = `// Mobile menu and the contact form (no server needed: opens the visitor's email app).
+const SCRIPT = `// Sections fade up as they scroll into view.
+(function () {
+  var items = document.querySelectorAll(".s .wrap > h2, .s .wrap > .lead, .s .wrap > .kicker, .card, .gallery figure, .showcase-row, .stats > div, .steps li, .menu-cat, details, .big-line, .video");
+  if (!("IntersectionObserver" in window)) return;
+  var io = new IntersectionObserver(function (entries) {
+    entries.forEach(function (e) {
+      if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); }
+    });
+  }, { threshold: 0.12, rootMargin: "0px 0px -40px 0px" });
+  items.forEach(function (el, i) {
+    el.classList.add("reveal");
+    el.style.transitionDelay = (i % 4) * 70 + "ms";
+    io.observe(el);
+  });
+})();
+// Mobile menu and the contact form (no server needed: opens the visitor's email app).
 document.querySelector(".menu-toggle")?.addEventListener("click", function () {
   var nav = document.querySelector(".nav");
   var open = nav.classList.toggle("open");
@@ -524,6 +630,7 @@ function pageHtml(site, page) {
   <title>${esc(title)}</title>
   <meta name="description" content="${esc(description)}">
   ${fontLink}<link rel="stylesheet" href="styles.css">
+  <script>document.documentElement.classList.add("js")</script>
 </head>
 <body>
   <header class="site-header">
@@ -550,8 +657,9 @@ ${(() => {
           ${c.email ? `<p><a href="mailto:${esc(c.email)}">${esc(c.email)}</a></p>` : ""}
           ${c.address ? `<p>${esc(c.address)}</p>` : ""}
         </div>
+        ${site.pages.length > 1 ? `<nav class="footer-nav">${site.pages.map((p) => `<a href="${esc(p.file)}">${esc(p.title)}</a>`).join("")}</nav>` : ""}
       </div>
-      <p class="copyright">&copy; ${new Date().getFullYear()} ${esc(site.name)}. All rights reserved.</p>
+      <p class="copyright">&copy; ${new Date().getFullYear()} ${esc(site.name)}. All rights reserved.${usesPexels(site) ? ` Photos from <a href="https://www.pexels.com" target="_blank" rel="noopener">Pexels</a>.` : ""}</p>
     </div>
   </footer>
   ${wa ? `<a class="wa-float" href="${esc(wa)}" target="_blank" rel="noopener" aria-label="Chat on WhatsApp">WhatsApp</a>` : ""}
@@ -559,6 +667,10 @@ ${(() => {
 </body>
 </html>
 `;
+}
+
+function usesPexels(site) {
+  return JSON.stringify(site.pages).includes("images.pexels.com");
 }
 
 // site (already normalised) -> { "index.html": "...", "styles.css": "...", "script.js": "..." }
@@ -577,7 +689,8 @@ export function catalogueText() {
     ...SECTION_TYPES.map((t) => `- ${t}: ${SECTIONS[t]}`),
     `Icons for features: ${ICON_NAMES.join(", ")}.`,
     `Style presets: ${PRESET_IDS.map((id) => `${id} (${PRESETS[id].label})`).join(", ")}.`,
-    'Images: a short topic word for a free stock photo (for example "jollof", "salon", "laptop"), or "photo:1", "photo:2"... to use the owner\'s uploaded photos when the request says photos were uploaded.',
+    'Any section may also have "kicker": a short label of 1 to 3 words shown above the heading.',
+    'Images: a specific 2 to 4 word English search phrase for a stock photo that fits this business (for example "jollof rice plate", "hair salon interior", "smiling african student"), or "photo:1", "photo:2"... to use the owner\'s uploaded photos when the request says photos were uploaded.',
     'Links: a page file like "menu.html", "#contact", "https://...", "mailto:...", "tel:...", or the words "whatsapp", "call" or "email" to use the contact details.',
   ].join("\n");
 }

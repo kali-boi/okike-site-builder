@@ -59,10 +59,12 @@ export function normalizeSection(raw) {
   let type = str(s.type, 30).toLowerCase();
   if (!SECTION_TYPES.includes(type)) type = "text";
   const out = { type };
+  if (s.kicker) out.kicker = str(s.kicker, 40);
   if (s.heading) out.heading = str(s.heading, 160);
   if (s.text) out.text = str(s.text, 3000);
   if (s.image) out.image = str(s.image, 300);
   if (s.address) out.address = str(s.address, 200);
+  if (s.url) out.url = str(s.url, 300);
   if (s.form !== undefined) out.form = Boolean(s.form);
   const b1 = button(s.button);
   const b2 = button(s.button2);
@@ -110,6 +112,24 @@ export function normalizeSection(raw) {
       break;
     case "logos":
       out.items = items([["name", 60]]);
+      break;
+    case "showcase":
+      out.items = arr(s.items, 6).map((i) => {
+        const o = obj(i);
+        const r = { title: str(o.title, 100), text: str(o.text, 800), image: str(o.image, 300) };
+        const b = button(o.button);
+        if (b) r.button = b;
+        return r;
+      }).filter((r) => r.title || r.text);
+      break;
+    case "products":
+      out.items = arr(s.items, 24).map((i) => {
+        const o = obj(i);
+        const r = { name: str(o.name, 80), description: str(o.description, 300), price: str(o.price, 40), image: str(o.image, 300) };
+        const b = button(o.button);
+        if (b) r.button = b;
+        return r;
+      }).filter((r) => r.name);
       break;
     case "menu":
       out.categories = arr(s.categories, 12).map((c) => ({

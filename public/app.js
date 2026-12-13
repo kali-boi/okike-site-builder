@@ -4,6 +4,7 @@ import { makeZip, dataUrlToBytes } from "./shared/zip.js";
 import { PRESETS, PRESET_IDS, SECTIONS, SECTION_TYPES, renderSite } from "./shared/kit.js";
 import { extractJson, normalizePlan, normalizeSite, normalizeSection, pagesToText, textToPages } from "./shared/site.js";
 import { autoFixSite, checkFiles, fixPhotoRefs, usePhotos } from "./shared/check.js";
+import { photoQueries, applyPhotos } from "./shared/photos.js";
 
 const $ = (id) => document.getElementById(id);
 const STORE = "okike.sites.v1";
@@ -421,6 +422,29 @@ function applySite(rawSite, { record = true, label = "" } = {}) {
   save();
   render();
   if (label) setStatus(label);
+  fillPhotos(current);
+}
+
+// Real stock photos (Pexels) for the topics the AI wrote, when the server has a key.
+let photosOn = false;
+async function fillPhotos(site) {
+  if (!photosOn || !site?.site) return;
+  const queries = photoQueries(site.site);
+  if (!queries.length) return;
+  try {
+    const res = await fetch("api/photos", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ queries }) });
+    if (!res.ok) return;
+    const { photos } = await res.json();
+    if (!photos || !Object.keys(photos).length || !site.site) return;
+    const next = structuredClone(site.site);
+    if (!applyPhotos(next, photos)) return;
+    site.site = next;
+    site.files = renderSite(next);
+    save();
+    if (site === current) render();
+  } catch {
+    // Placeholder photos stay. Nothing else depends on this.
+  }
 }
 
 // ---------- models ----------
@@ -434,6 +458,7 @@ async function loadModels() {
       .join("");
     sel.value = localStorage.getItem("okike.model") || data.default;
     if (!sel.value) sel.value = data.default;
+    photosOn = Boolean(data.photos);
     const onlyMock = data.models.every((m) => m.id === "mock");
     if (onlyMock) setStatus("No AI key is set yet, so the offline practice model is used.");
   } catch {

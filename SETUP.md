@@ -52,3 +52,14 @@ When paying users can cover the cost:
 2. Go to **Settings → Environment Variables**.
 3. Key: `GROQ_API_KEY`. Value: your Groq key. Environments: Production (and Preview if offered). Save. A `GEMINI_API_KEY` there is no longer used and can be deleted.
 4. Redeploy: **Deployments → latest → ⋯ → Redeploy**, or ask Claude to redeploy. A new key only takes effect after a redeploy.
+
+
+## Free stock photos (optional)
+
+Sites can use real photos from Pexels that match each business, for free.
+
+1. Sign in or sign up at https://www.pexels.com/api/ and request an API key (free).
+2. In Vercel, open the project, then Settings > Environment Variables, and add `PEXELS_API_KEY` with that key.
+3. Redeploy. New builds and changes then swap placeholder photos for matched ones, and the site footer credits Pexels.
+
+The free key allows about 200 searches an hour. The builder caches results, so that is plenty.

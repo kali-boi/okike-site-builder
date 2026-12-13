@@ -18,6 +18,7 @@ if (existsSync(envPath)) {
 }
 
 const { generateHandler, modelsHandler } = await import("./lib/handler.js");
+const { photosHandler } = await import("./lib/photos.js");
 
 const TYPES = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
@@ -48,6 +49,7 @@ const server = http.createServer(async (req, res) => {
     const path = new URL(req.url, "http://x").pathname;
     if (path === "/api/generate") return await generateHandler(req, res);
     if (path === "/api/models") return await modelsHandler(req, res);
+    if (path === "/api/photos") return await photosHandler(req, res);
     return await serveStatic(req, res);
   } catch (e) {
     console.error(e);
