@@ -45,7 +45,16 @@ let draft = loadDraft(); // a site that's still being talked about or planned
 function load() {
   try {
     const data = JSON.parse(localStorage.getItem(STORE));
-    if (data && Array.isArray(data.sites)) return data;
+    if (data && Array.isArray(data.sites)) {
+      // Redraw saved sites with the current design kit, so improvements reach sites made earlier.
+      for (const s of data.sites) {
+        if (!s.site) continue;
+        try {
+          s.files = renderSite(normalizeSite(s.site));
+        } catch {}
+      }
+      return data;
+    }
   } catch {}
   return { sites: [], currentId: null };
 }
