@@ -23,7 +23,7 @@ export const SECTION_NAMES = [
   [/\bservices?\b/i, ["services"]],
   [/\bmenu\b/i, ["menu"]],
   [/\b(pricing|prices|plans?|packages?)\b/i, ["pricing"]],
-  [/\b(gallery|photos|pictures|our work)\b/i, ["gallery"]],
+  [/\b(photo gallery|picture gallery|gallery|photos|pictures|our work)\b/i, ["gallery"]],
   [/\bteam\b/i, ["team"]],
   [/\b(stats|numbers|figures)\b/i, ["stats"]],
   [/\b(steps|how it works|process)\b/i, ["steps"]],
@@ -67,13 +67,17 @@ export function styleIntent(text, section) {
     patch.spacing = "roomy";
   }
   if (!Object.keys(patch).length) return null;
-  if (CONTENT.test(t.replace(/\b(make|the|this|that|section|part|it|a|an|bit|little|please|more|look)\b/g, " "))) return null;
+  if (asksForWords(t)) return null;
   return patch;
 }
 
 // True when a request asks for different words, not only a different look.
 export function asksForWords(text) {
-  return CONTENT.test(String(text || "").toLowerCase().replace(/\b(make|the|this|that|section|part|it|a|an|bit|little|please|more|look)\b/g, " "));
+  let t = String(text || "").toLowerCase();
+  // Naming a section ("the reviews section", "the photo gallery") isn't asking for new words.
+  t = t.replace(/\b(the|this|that|your|our|my)\s+([a-z ]{2,30}?)\s+(section|part|area|block|band)\b/g, " ");
+  for (const [re] of SECTION_NAMES) t = t.replace(new RegExp(re.source, "gi"), " ");
+  return CONTENT.test(t.replace(/\b(make|the|this|that|section|part|it|a|an|bit|little|please|more|look)\b/g, " "));
 }
 
 // Which section of the page a sentence names ("make the reviews section dark"), or -1.

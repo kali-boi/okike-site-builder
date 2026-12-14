@@ -10,6 +10,8 @@ const reviews = { type: "testimonials", heading: "What guests say", items: [{ te
 test("look requests become style settings, not new words", () => {
   assert.deepEqual(styleIntent("make this section darker", reviews), { tone: "dark" });
   assert.deepEqual(styleIntent("style it", reviews), { tone: "gradient", spacing: "roomy" });
+  assert.deepEqual(styleIntent("style the reviews section", reviews), { tone: "gradient", spacing: "roomy" });
+  assert.equal(styleIntent("make the photo gallery darker", reviews).tone, "dark");
   assert.deepEqual(styleIntent("give it more space and centre it", reviews), { spacing: "roomy", align: "center" });
   assert.equal(styleIntent("make it soft", reviews).tone, "soft");
   assert.ok(styleIntent("try another layout", reviews).layout);
