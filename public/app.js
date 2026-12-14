@@ -864,7 +864,7 @@ function restyleSection(file, index, patch) {
   const label = sectionLabel(before.type).toLowerCase();
   applySite(site, { label: `Restyled the ${label} section.` });
   const what = describeChange(before, sections[index]);
-  say(what ? `Done. I ${what} on the ${label} section. Press Undo to go back.` : `The ${label} section already looks like that.`);
+  say(what ? `Done. I ${what.replace(/^gave it/, `gave the ${label} section`)}. Press Undo to go back.` : `The ${label} section already looks like that.`);
 }
 
 // One section.
@@ -892,7 +892,7 @@ async function changeSection(instruction) {
   applySite(site);
   const what = describeChange(before, section);
   const note = String(raw.say || "").trim().slice(0, 300);
-  say(what ? `${note || `I ${what} on the ${label} section.`} Press Undo to go back.` : `I couldn't see what to change in the ${label} section. Try something like "make it dark", "more space" or "another layout".`);
+  say(what ? `${note || `I ${what.replace(/^gave it/, `gave the ${label} section`)}.`} Press Undo to go back.` : `I couldn't see what to change in the ${label} section. Try something like "make it dark", "more space" or "another layout".`);
   setStatus(left(remaining).trim());
 }
 

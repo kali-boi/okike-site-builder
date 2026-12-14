@@ -650,7 +650,9 @@ p { margin: 0 0 1em; }
 .tone-soft { background: var(--surface); --card: var(--bg); }
 .tone-line { padding: 40px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .tone-brand, .tone-gradient { background: var(--brand); color: var(--on-brand); --ink: var(--on-brand); --muted: color-mix(in srgb, var(--on-brand) 78%, transparent); --line: color-mix(in srgb, var(--on-brand) 20%, transparent); --line-strong: color-mix(in srgb, var(--on-brand) 34%, transparent); --card: color-mix(in srgb, var(--on-brand) 9%, transparent); --brand-text: var(--on-brand); --brand-on-ink: var(--on-brand); }
-.tone-gradient { background: radial-gradient(90% 120% at 0% 0%, color-mix(in srgb, var(--accent) 55%, transparent), transparent 60%), linear-gradient(135deg, var(--brand), color-mix(in srgb, var(--brand) 62%, var(--accent))); }
+.tone-gradient { background: radial-gradient(80% 120% at 0% 0%, color-mix(in srgb, var(--accent) 45%, transparent), transparent 60%), radial-gradient(70% 100% at 100% 100%, color-mix(in srgb, var(--brand) 60%, transparent), transparent 65%), linear-gradient(150deg, color-mix(in srgb, var(--brand) 70%, #0b0b10), color-mix(in srgb, var(--brand) 35%, #0b0b10)); color: #fff; --on-brand: #fff; --ink: #fff; --muted: rgba(255,255,255,.78); --line: rgba(255,255,255,.16); --line-strong: rgba(255,255,255,.3); --card: rgba(255,255,255,.08); --brand-text: #fff; --brand-on-ink: #fff; }
+.tone-gradient .card { backdrop-filter: blur(6px); }
+.tone-gradient .btn { color: color-mix(in srgb, var(--brand) 75%, #000); }
 .tone-brand .btn, .tone-gradient .btn { background: var(--on-brand); color: var(--brand); box-shadow: 0 10px 26px -12px rgba(0,0,0,.35); }
 .tone-brand .btn-ghost, .tone-gradient .btn-ghost { background: transparent; color: var(--on-brand); border-color: var(--line-strong); }
 .tone-brand .chip, .tone-gradient .chip { background: var(--card); }
