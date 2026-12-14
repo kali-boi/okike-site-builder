@@ -68,7 +68,8 @@ test("photo topics become one search each, repeats get different photos", () => 
   const html = renderSite(copy)["index.html"];
   assert.match(html, /pexels-photo-1\.jpeg\?auto=compress&amp;cs=tinysrgb&amp;w=\d+&amp;h=\d+&amp;fit=crop|pexels-photo-1\.jpeg\?auto=compress&cs=tinysrgb/);
   assert.match(html, /Photos from <a href="https:\/\/www\.pexels\.com"/);
-  assert.match(html, /picsum\.photos\/seed\/suya-grill/, "unmatched topics keep the placeholder");
+  assert.match(html, /class="art[^"]*" role="img" aria-label="[^"]*"/, "unmatched topics get designed artwork, not a random photo");
+  assert.doesNotMatch(html, /picsum/);
   assert.equal(imageSrc("photo:2"), "images/photo-2.jpg");
 });
 

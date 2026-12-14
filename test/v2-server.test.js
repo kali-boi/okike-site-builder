@@ -51,7 +51,7 @@ test("plan, build, change the site, change one section", async () => {
   assert.equal(edited.pages.length, site.pages.length);
 
   const s = await call({ mode: "section", prompt: 'Change the heading to "Best food in Lagos"', site, section: site.pages[0].sections[0] });
-  const section = normalizeSection(s.json);
+  const section = normalizeSection(s.json.section || s.json);
   assert.equal(section.heading, "Best food in Lagos");
   assert.equal(section.type, site.pages[0].sections[0].type);
 });

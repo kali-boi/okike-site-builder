@@ -179,7 +179,53 @@ export function imageSrc(value, w = 1200, h = 800) {
   return `https://picsum.photos/seed/${seed}/${w}/${h}`;
 }
 
+// A real photo: one the owner uploaded ("photo:2") or a web address. A topic word is only a wish
+// for a stock photo; until a photo source fills it in, it is drawn as designed artwork, never a
+// random picture that has nothing to do with the business.
+export function hasPhoto(value) {
+  const v = String(value || "").trim();
+  return /^photo:\d{1,2}$/i.test(v) || /^https:\/\/[^\s"'<>]+$/i.test(v);
+}
+
+const ART_ICONS = [
+  [/food|dish|rice|soup|jollof|meal|kitchen|restaurant|chef|plate|cook|cake|bak|snack|drink|cafe|coffee|suya|grill/i, "food"],
+  [/hair|salon|braid|wig|beauty|nail|lash|makeup|spa|barber|skin/i, "beauty"],
+  [/church|worship|faith|prayer|choir|bible|pastor|ministry|chapel/i, "faith"],
+  [/shop|store|product|fashion|cloth|dress|shirt|fabric|adire|shoe|bag|wear|boutique|market/i, "shop"],
+  [/school|student|class|teach|tutor|book|learn|exam|academy|course|lesson/i, "learn"],
+  [/tech|code|app|software|computer|laptop|web|digital|startup|design|studio|developer/i, "tech"],
+  [/team|people|portrait|person|staff|founder|customer|family|smil/i, "people"],
+  [/event|conference|party|wedding|concert|stage|celebrat/i, "event"],
+  [/house|home|building|office|property|estate|interior|room|hotel/i, "place"],
+];
+const ART_PATHS = {
+  food: '<path d="M7 3v8a3 3 0 0 0 3 3v7M13 3v18M5 3v5M9 3v5"/><path d="M19 3c-2 0-3 3-3 6s1 4 3 4V3zm0 10v8"/>',
+  beauty: '<path d="M12 3c3 3 5 6 5 9a5 5 0 0 1-10 0c0-3 2-6 5-9z"/><path d="M10 14a2 2 0 0 0 2 2"/>',
+  faith: '<path d="M12 3v18M7 8h10"/><path d="M5 21h14"/>',
+  shop: '<path d="M5 8h14l-1 13H6L5 8z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>',
+  learn: '<path d="M2 9l10-5 10 5-10 5L2 9z"/><path d="M6 11v5c3 2 9 2 12 0v-5"/>',
+  tech: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4M9 9l-2 2 2 2M15 9l2 2-2 2"/>',
+  people: '<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.5 2.7-6 6-6s6 2.5 6 6"/><circle cx="17" cy="9" r="2.4"/><path d="M15.5 14.2c3 .3 5.5 2.5 5.5 5.8"/>',
+  event: '<path d="M4 20l4-12 8 8-12 4z"/><path d="M14 4l1 2M19 6l-2 1M20 11h-2M12 3v2"/>',
+  place: '<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10M10 20v-6h4v6"/>',
+  spark: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15z"/>',
+};
+function artIcon(words) {
+  const hit = ART_ICONS.find(([re]) => re.test(words));
+  return hit ? hit[1] : "spark";
+}
+function art(value, alt, w, h, cls = "") {
+  const words = `${value || ""} ${alt || ""}`;
+  const n = hash(words) % 6;
+  const portrait = /\bportrait\b/.test(cls);
+  const inner = portrait
+    ? `<b>${esc(initials(alt) || "")}</b>`
+    : `<svg viewBox="0 0 24 24" aria-hidden="true">${ART_PATHS[artIcon(words)]}</svg>`;
+  return `<span class="art art-${n}${cls ? ` ${cls}` : ""}" role="img" aria-label="${esc(alt || "")}" style="aspect-ratio: ${w} / ${h}">${inner}</span>`;
+}
+
 function img(value, alt, w, h, cls = "") {
+  if (!hasPhoto(value)) return art(value, alt, w, h, cls);
   return `<img${cls ? ` class="${cls}"` : ""} src="${esc(imageSrc(value, w, h))}" alt="${esc(alt || "")}" loading="lazy" width="${w}" height="${h}">`;
 }
 
@@ -244,11 +290,11 @@ export function layoutFor(section, site, nth = 0) {
   if (section.type === "hero") {
     const p = PRESETS[site.preset] || PRESETS.modern;
     const pick = HERO_FOR_STYLE[p.heroStyle] || "center";
-    return pick === "cover" && !section.image ? "center" : pick;
+    return pick === "cover" && !hasPhoto(section.image) ? "center" : pick;
   }
   const pick = options[(hash(`${site.name}|${site.preset}|${section.type}`) + nth) % options.length];
   // Layouts built around a photo need one.
-  if (section.type === "cta" && pick === "split" && !section.image) return "panel";
+  if (section.type === "cta" && pick === "split" && !hasPhoto(section.image)) return "panel";
   return pick;
 }
 
@@ -286,7 +332,7 @@ const RENDER = {
     const actions = `<div class="actions">${primary(s.button, site)}${button(s.button2, site, "btn btn-ghost")}</div>`;
     const title = `<h1>${esc(s.heading || site.name)}</h1>`;
     const lead = s.text ? `<p class="lead">${esc(s.text)}</p>` : "";
-    if (L === "cover") {
+    if (L === "cover" && hasPhoto(s.image)) {
       return `<div class="cover" style="--hero-img: url('${esc(imageSrc(s.image || site.name, 1800, 1100))}')"><div class="wrap cover-inner">${kickerTag(s.kicker)}${title}${lead}${actions}</div></div>`;
     }
     if (L === "split") {
@@ -296,23 +342,23 @@ const RENDER = {
     if (L === "editorial") {
       return `<div class="wrap">${kickerTag(s.kicker)}<h1 class="mega">${esc(s.heading || site.name)}</h1>
       <div class="ed-row">${lead || "<span></span>"}${actions}</div>
-      ${s.image ? `<div class="hero-media frame wide">${img(s.image, s.heading || site.name, 1800, 780)}</div>` : ""}</div>`;
+      ${hasPhoto(s.image) ? `<div class="hero-media frame wide">${img(s.image, s.heading || site.name, 1800, 780)}</div>` : ""}</div>`;
     }
     return `<div class="wrap hero-center">${kickerTag(s.kicker)}${title}${lead}${actions}
-      ${s.image ? `<div class="hero-media frame glow">${img(s.image, s.heading || site.name, 1600, 900)}</div>` : ""}</div>`;
+      ${hasPhoto(s.image) ? `<div class="hero-media frame glow">${img(s.image, s.heading || site.name, 1600, 900)}</div>` : ""}</div>`;
   },
   "hero-split": (s, site, L) => `<div class="wrap hero-grid${L === "framed" ? " framed" : ""}"><div class="hero-copy">${kickerTag(s.kicker)}<h1>${esc(s.heading || site.name)}</h1>${s.text ? `<p class="lead">${esc(s.text)}</p>` : ""}<div class="actions">${primary(s.button, site)}${button(s.button2, site, "btn btn-ghost")}</div></div>
     <div class="hero-media frame tall">${img(s.image || site.name, s.heading || site.name, 900, 1100)}</div></div>`,
   about: (s, site, L) => {
-    if (L === "editorial" || (!s.image && L === "split")) {
+    if (L === "editorial" || (!hasPhoto(s.image) && L === "split")) {
       const parts = String(s.text || "").split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
       return `<div class="wrap">${secHead(s, { text: "" })}<p class="intro">${esc(parts[0] || "")}</p>
         ${parts.length > 1 ? `<div class="two-col">${paragraphs(parts.slice(1).join("\n\n"))}</div>` : ""}
-        ${s.image ? `<div class="frame wide">${img(s.image, s.heading, 1800, 780)}</div>` : ""}</div>`;
+        ${hasPhoto(s.image) ? `<div class="frame wide">${img(s.image, s.heading, 1800, 780)}</div>` : ""}</div>`;
     }
     if (L === "centered") {
       return `<div class="wrap narrow center-text">${secHead(s, { center: true, text: "" })}<div class="prose">${paragraphs(s.text)}</div>
-        ${s.image ? `<div class="frame wide">${img(s.image, s.heading, 1600, 800)}</div>` : ""}</div>`;
+        ${hasPhoto(s.image) ? `<div class="frame wide">${img(s.image, s.heading, 1600, 800)}</div>` : ""}</div>`;
     }
     return `<div class="wrap split">
       <div class="frame offset">${img(s.image, s.heading, 900, 1000)}</div>
@@ -364,12 +410,12 @@ const RENDER = {
   },
   testimonials: (s, site, L) => {
     const items = list(s.items);
-    if (L === "spotlight" && items.length) {
+    if (L === "spotlight" && items.length && items.length !== 2) {
       const [first, ...rest] = items;
       return `<div class="wrap">${secHead(s, { center: true, text: "" })}<blockquote class="spotlight quote">${quoteMark}<p>${esc(first.quote)}</p>${person(first)}</blockquote>
         ${rest.length ? `<div class="grid3 small-quotes">${rest.map((t) => `<blockquote class="card quote">${quoteMark}<p>${esc(t.quote)}</p>${person(t)}</blockquote>`).join("\n")}</div>` : ""}</div>`;
     }
-    return `<div class="wrap">${secHead(s, { center: true, text: "" })}<div class="${L === "wall" ? "wall" : "grid3"}">
+    return `<div class="wrap">${secHead(s, { center: true, text: "" })}<div class="${L === "wall" && items.length > 2 ? "wall" : items.length <= 2 ? `grid3 few-${items.length}` : "grid3"}">
       ${items.map((t) => `<blockquote class="card quote">${quoteMark}<p>${esc(t.quote)}</p>${person(t)}</blockquote>`).join("\n")}
     </div></div>`;
   },
@@ -478,11 +524,20 @@ export function sectionIds(sections) {
 // and a few become a dark band, so the page has rhythm without stripes.
 const TONE = { stats: { band: "ink" }, highlight: { default: "ink" }, testimonials: { spotlight: "soft", cards: "soft", wall: "soft" }, faq: { stack: "soft" }, pricing: { cards: "soft" }, steps: { timeline: "soft" }, logos: { row: "line", marquee: "line" }, menu: { columns: "soft", list: "soft" }, hours: { default: "soft" } };
 
+// Settings the owner (or the AI) can give any section, to change how it looks without touching its words.
+export const SECTION_STYLE = {
+  tone: ["light", "soft", "dark", "brand", "gradient"],
+  spacing: ["compact", "normal", "roomy"],
+  align: ["left", "center"],
+};
+const TONE_CLASS = { light: "base", soft: "soft", dark: "ink", brand: "brand", gradient: "gradient" };
+
 export function renderSection(section, index, site, id = section.type, nth = 0) {
   const render = RENDER[section.type] || RENDER.text;
   const layout = layoutFor(section, site, nth);
-  const tone = TONE[section.type]?.[layout] || "base";
-  return `<section class="s s-${esc(section.type)} l-${esc(layout)} tone-${tone}" id="${id}" data-section="${index}">
+  const tone = TONE_CLASS[section.tone] || TONE[section.type]?.[layout] || "base";
+  const extra = `${section.spacing && section.spacing !== "normal" ? ` sp-${esc(section.spacing)}` : ""}${section.align ? ` al-${esc(section.align)}` : ""}`;
+  return `<section class="s s-${esc(section.type)} l-${esc(layout)} tone-${tone}${extra}" id="${id}" data-section="${index}">
   ${render(section, site, layout)}
 </section>`;
 }
@@ -594,6 +649,21 @@ p { margin: 0 0 1em; }
 .s { padding: clamp(72px, 10vw, 128px) 0; position: relative; }
 .tone-soft { background: var(--surface); --card: var(--bg); }
 .tone-line { padding: 40px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.tone-brand, .tone-gradient { background: var(--brand); color: var(--on-brand); --ink: var(--on-brand); --muted: color-mix(in srgb, var(--on-brand) 78%, transparent); --line: color-mix(in srgb, var(--on-brand) 20%, transparent); --line-strong: color-mix(in srgb, var(--on-brand) 34%, transparent); --card: color-mix(in srgb, var(--on-brand) 9%, transparent); --brand-text: var(--on-brand); --brand-on-ink: var(--on-brand); }
+.tone-gradient { background: radial-gradient(90% 120% at 0% 0%, color-mix(in srgb, var(--accent) 55%, transparent), transparent 60%), linear-gradient(135deg, var(--brand), color-mix(in srgb, var(--brand) 62%, var(--accent))); }
+.tone-brand .btn, .tone-gradient .btn { background: var(--on-brand); color: var(--brand); box-shadow: 0 10px 26px -12px rgba(0,0,0,.35); }
+.tone-brand .btn-ghost, .tone-gradient .btn-ghost { background: transparent; color: var(--on-brand); border-color: var(--line-strong); }
+.tone-brand .chip, .tone-gradient .chip { background: var(--card); }
+.tone-brand .icon, .tone-gradient .icon { fill: var(--on-brand); }
+.tone-brand .card, .tone-gradient .card { background: var(--card); border-color: var(--line); color: var(--ink); }
+.sp-compact { padding-top: clamp(40px, 6vw, 64px); padding-bottom: clamp(40px, 6vw, 64px); }
+.sp-roomy { padding-top: clamp(110px, 14vw, 180px); padding-bottom: clamp(110px, 14vw, 180px); }
+.al-center { text-align: center; }
+.al-center .sec-head, .al-center .lead, .al-center .intro, .al-center .prose { margin-left: auto; margin-right: auto; text-align: center; }
+.al-center .actions, .al-center .ed-row { justify-content: center; }
+.al-left .sec-head, .al-left .center-text, .al-left .hero-center { text-align: left; margin-left: 0; }
+.al-left .sec-head .lead, .al-left .hero-center .lead { margin-left: 0; }
+.al-left .hero-center .actions { justify-content: flex-start; }
 .tone-ink { background: var(--ink-bg); color: #f4f4f5; --ink: #f4f4f5; --muted: #a9adb7; --line: rgba(255,255,255,.12); --line-strong: rgba(255,255,255,.22); --card: rgba(255,255,255,.04); --brand-text: var(--brand-on-ink); }
 .sec-head { max-width: 680px; margin-bottom: clamp(36px, 5vw, 60px); }
 .sec-head.center { margin-left: auto; margin-right: auto; text-align: center; }
@@ -674,6 +744,24 @@ p { margin: 0 0 1em; }
 .sticky { position: sticky; top: 110px; }
 .grid2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px; }
 .grid3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 20px; }
+.grid3.few-1 { max-width: 760px; margin: 0 auto; }
+.grid3.few-2 { max-width: 980px; margin: 0 auto; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+/* designed artwork where a photo will go */
+.art { position: relative; display: grid; place-items: center; width: 100%; height: auto; overflow: hidden; color: color-mix(in srgb, var(--on-brand) 85%, transparent);
+  background: radial-gradient(60% 70% at 18% 20%, color-mix(in srgb, var(--accent) 75%, transparent), transparent 70%), radial-gradient(70% 80% at 85% 90%, color-mix(in srgb, var(--brand) 85%, #000 15%), transparent 70%), linear-gradient(140deg, var(--brand), color-mix(in srgb, var(--brand) 55%, var(--accent))); }
+.art::before { content: ""; position: absolute; inset: 0; background-image: radial-gradient(color-mix(in srgb, #fff 22%, transparent) 1px, transparent 1.2px); background-size: 18px 18px; mask-image: linear-gradient(160deg, #000 10%, transparent 75%); -webkit-mask-image: linear-gradient(160deg, #000 10%, transparent 75%); }
+.art::after { content: ""; position: absolute; width: 70%; aspect-ratio: 1; border-radius: 50%; border: 1px solid color-mix(in srgb, #fff 26%, transparent); box-shadow: 0 0 0 40px color-mix(in srgb, #fff 5%, transparent), 0 0 0 90px color-mix(in srgb, #fff 3%, transparent); }
+.art svg { position: relative; z-index: 1; width: clamp(40px, 16%, 88px); height: auto; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 6px 18px rgba(0,0,0,.18)); }
+.art b { position: relative; z-index: 1; font-family: var(--head); font-size: clamp(1.6rem, 4vw, 2.6rem); letter-spacing: -.02em; color: var(--on-brand); }
+.art-1 { background-position: 30% 0, 0 0, 0 0; filter: hue-rotate(-8deg); }
+.art-2 { background: radial-gradient(70% 80% at 80% 15%, color-mix(in srgb, var(--accent) 70%, transparent), transparent 70%), linear-gradient(200deg, color-mix(in srgb, var(--brand) 80%, #000), var(--brand)); }
+.art-3 { background: radial-gradient(80% 80% at 50% 110%, color-mix(in srgb, var(--accent) 80%, transparent), transparent 70%), linear-gradient(160deg, color-mix(in srgb, var(--brand) 70%, #fff 10%), color-mix(in srgb, var(--brand) 85%, #000)); }
+.art-4 { background: radial-gradient(60% 60% at 75% 30%, color-mix(in srgb, #fff 22%, transparent), transparent 70%), linear-gradient(120deg, color-mix(in srgb, var(--accent) 85%, var(--brand)), var(--brand)); }
+.art-5 { background: conic-gradient(from 200deg at 70% 40%, var(--brand), color-mix(in srgb, var(--accent) 80%, var(--brand)), var(--brand)); }
+.frame .art, .card-media .art, .hero-media .art, .cta-media .art { height: 100%; }
+.art.portrait { border-radius: inherit; }
+/* words the owner still has to fill in */
+.fill { color: var(--muted); background: color-mix(in srgb, var(--brand) 9%, transparent); border: 1px dashed color-mix(in srgb, var(--brand) 35%, transparent); border-radius: .4em; padding: 0 .35em; font-style: normal; font-weight: inherit; white-space: normal; }
 .grid4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 28px; }
 .bento { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; grid-auto-flow: dense; }
 .bento .hero-tile { grid-column: span 2; grid-row: span 2; }
@@ -979,6 +1067,14 @@ function headerAction(site) {
   return wa ? { label: "WhatsApp us", href: wa } : null;
 }
 
+// "[Customer review]" style placeholders show as soft fill-in chips, so a draft site doesn't look broken.
+export function markFillIns(html) {
+  return String(html)
+    .split(/(<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<textarea[\s\S]*?<\/textarea>)/i)
+    .map((part, i) => (i % 2 ? part : part.replace(/>([^<]*)</g, (m, t) => `>${t.replace(/\[([^\[\]<>]{2,90})\]/g, '<span class="fill">$1</span>')}<`)))
+    .join("");
+}
+
 function pageHtml(site, page) {
   const t = themeFor(site);
   const fontLink = t.preset.fonts.url
@@ -1082,7 +1178,7 @@ function usesPexels(site) {
 // site (already normalised) -> { "index.html": "...", "styles.css": "...", "script.js": "..." }
 export function renderSite(site) {
   const files = {};
-  for (const page of site.pages) files[page.file] = pageHtml(site, page);
+  for (const page of site.pages) files[page.file] = markFillIns(pageHtml(site, page));
   files["styles.css"] = stylesFor(site);
   files["script.js"] = SCRIPT;
   return files;
@@ -1097,6 +1193,7 @@ export function catalogueText() {
     `Style presets: ${PRESET_IDS.map((id) => `${id} (${PRESETS[id].label})`).join(", ")}.`,
     'Any section may also have "kicker": a short label of 1 to 3 words shown above the heading.',
     `Optional "layout" (leave out to let the design choose): ${Object.entries(LAYOUTS).filter(([, v]) => v.length > 1).map(([k, v]) => `${k} ${v.join("|")}`).join("; ")}.`,
+    'Optional style settings on any section (they change only how it looks, never its words): "tone" light|soft|dark|brand|gradient (background), "spacing" compact|normal|roomy, "align" left|center. Leave them out to let the design choose.',
     'Images: a specific 2 to 4 word English search phrase for a stock photo that fits this business (for example "jollof rice plate", "hair salon interior", "smiling african student"), or "photo:1", "photo:2"... to use the owner\'s uploaded photos when the request says photos were uploaded.',
     'Links: a page file like "menu.html", "#contact", "https://...", "mailto:...", "tel:...", or the words "whatsapp", "call" or "email" to use the contact details.',
   ].join("\n");

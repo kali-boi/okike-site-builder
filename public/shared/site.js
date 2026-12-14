@@ -1,6 +1,6 @@
 // Cleans up whatever JSON the AI returns into a safe, predictable shape.
 // Anything unknown is dropped, text is length-limited, and the renderer escapes it all.
-import { PRESET_IDS, SECTION_TYPES, ICON_NAMES, LAYOUTS, hexToRgb } from "./kit.js";
+import { PRESET_IDS, SECTION_TYPES, ICON_NAMES, LAYOUTS, SECTION_STYLE, hexToRgb } from "./kit.js";
 
 export const MAX_PAGES = 8;
 export const MAX_SECTIONS = 14;
@@ -62,6 +62,10 @@ export function normalizeSection(raw) {
   if (s.kicker) out.kicker = str(s.kicker, 40);
   const layout = str(s.layout, 20).toLowerCase();
   if (layout && (LAYOUTS[type] || []).includes(layout)) out.layout = layout;
+  for (const key of ["tone", "spacing", "align"]) {
+    const v = str(s[key], 20).toLowerCase();
+    if (v && SECTION_STYLE[key].includes(v)) out[key] = v;
+  }
   if (s.heading) out.heading = str(s.heading, 160);
   if (s.text) out.text = str(s.text, 3000);
   if (s.image) out.image = str(s.image, 400);

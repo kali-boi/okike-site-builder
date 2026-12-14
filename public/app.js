@@ -7,6 +7,7 @@ import { autoFixSite, checkFiles, fixPhotoRefs, usePhotos } from "./shared/check
 import { photoQueries, applyPhotos } from "./shared/photos.js";
 import { TEMPLATES } from "./shared/templates.js";
 import { makeCloud, makeSlug } from "./shared/cloud.js";
+import { styleIntent, sectionNamed, describeChange, asksForWords, STYLE_KEYS } from "./shared/restyle.js";
 
 const $ = (id) => document.getElementById(id);
 const STORE = "okike.sites.v1";
@@ -845,22 +846,44 @@ async function changeSite(instruction) {
   setStatus(left(remaining, "page builds").trim());
 }
 
+// Look-only changes ("make it darker", "more space", "another layout") happen at once, without the AI.
+function restyleSection(file, index, patch) {
+  const site = structuredClone(current.site);
+  const sections = site.pages.find((p) => p.file === file).sections;
+  const before = sections[index];
+  sections[index] = { ...before, ...patch };
+  const label = sectionLabel(before.type).toLowerCase();
+  applySite(site, { label: `Restyled the ${label} section.` });
+  const what = describeChange(before, sections[index]);
+  say(what ? `Done. I ${what} on the ${label} section. Press Undo to go back.` : `The ${label} section already looks like that.`);
+}
+
 // One section.
 async function changeSection(instruction) {
   const pg = currentPage();
   if (!pg || selected == null) return;
   const index = selected;
   const file = page;
-  const label = sectionLabel(pg.sections[index].type).toLowerCase();
-  const { reply, remaining } = await callAI({ mode: "section", prompt: instruction, site: current.site, section: pg.sections[index], photos: photoCount(assetsFor(current)) }, { label: `Redoing the ${label} section…`, kind: "change" });
-  const raw = jsonFrom(reply);
-  const section = normalizeSection(raw.section || raw);
   const before = pg.sections[index];
+  const label = sectionLabel(before.type).toLowerCase();
+  const patch = styleIntent(instruction, before);
+  if (patch) return restyleSection(file, index, patch);
+  const { reply, remaining } = await callAI({ mode: "section", prompt: instruction, site: current.site, section: before, photos: photoCount(assetsFor(current)) }, { label: `Redoing the ${label} section…`, kind: "change" });
+  const raw = jsonFrom(reply);
+  let section = normalizeSection(raw.section || raw);
   if (!section.layout && before.layout && before.type === section.type) section.layout = before.layout;
+  // A request about the look keeps every word as it was; only the look settings change.
+  if (!asksForWords(instruction)) {
+    const look = {};
+    for (const k of STYLE_KEYS) if (section[k] && (k !== "layout" || (LAYOUTS[before.type] || []).includes(section[k]))) look[k] = section[k];
+    section = { ...before, ...look };
+  }
   const site = structuredClone(current.site);
   site.pages.find((p) => p.file === file).sections[index] = section;
   applySite(site);
-  say(`I've updated the ${label} section. Anything else?`);
+  const what = describeChange(before, section);
+  const note = String(raw.say || "").trim().slice(0, 300);
+  say(what ? `${note || `I ${what} on the ${label} section.`} Press Undo to go back.` : `I couldn't see what to change in the ${label} section. Try something like "make it dark", "more space" or "another layout".`);
   setStatus(left(remaining).trim());
 }
 
@@ -939,6 +962,13 @@ async function send(text) {
   await run(async () => {
     if (st === "legacy") return changeLegacy(text);
     if (st === "site" && editMode && selected != null) return changeSection(text);
+    // "Make the reviews section dark" from the chat: restyle that section at once.
+    if (st === "site") {
+      const pg = currentPage();
+      const at = pg ? sectionNamed(text, pg.sections) : -1;
+      const patch = at >= 0 ? styleIntent(text, pg.sections[at]) : null;
+      if (patch) return restyleSection(page, at, patch);
+    }
 
     const { reply } = await callAI({ mode: "chat", prompt: text, history, stage: st, plan: st === "plan" ? readPlanForm() : undefined, site: isKit() ? current.site : undefined, photos: photosNow() });
     // If the model answered in plain words instead of JSON, treat it as a chat reply.
@@ -1029,7 +1059,8 @@ $("section-add").onclick = () => {
         },
         { label: `Writing the new ${sectionLabel(type).toLowerCase()} section…`, kind: "change" },
       );
-      const section = normalizeSection({ ...jsonFrom(reply), type });
+      const got = jsonFrom(reply);
+      const section = normalizeSection({ ...(got.section || got), type });
       const site = structuredClone(current.site);
       site.pages.find((p) => p.file === file).sections[i + 1] = section;
       applySite(site, { record: false });
